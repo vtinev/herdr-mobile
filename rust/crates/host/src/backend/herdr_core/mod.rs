@@ -4,6 +4,8 @@
 //! 2.0 over `herdr-core`'s local Unix socket.
 
 pub mod conn;
+pub mod model;
+pub mod translate;
 
 use crate::backend::herdr::is_safe_session;
 use std::os::unix::fs::FileTypeExt;

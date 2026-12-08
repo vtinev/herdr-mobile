@@ -1,0 +1,70 @@
+{
+  "value": {
+    "spaces": [
+      {
+        "id": "sp1",
+        "name": "wsl-cleanup",
+        "folder": "/home/user",
+        "tabs": [
+          {
+            "id": "tb1",
+            "name": "Claude Code",
+            "root": {
+              "id": "tb1",
+              "type": "row",
+              "children": [
+                {
+                  "id": "p1",
+                  "type": "block",
+                  "content": { "terminal": "t2n" }
+                }
+              ]
+            }
+          },
+          {
+            "id": "tb2",
+            "name": "",
+            "root": {
+              "id": "tb2",
+              "type": "row",
+              "children": [
+                {
+                  "id": "p2",
+                  "type": "block",
+                  "content": { "terminal": "t31" }
+                },
+                {
+                  "id": "p_stale",
+                  "type": "block",
+                  "content": { "terminal": "t_gone" }
+                }
+              ]
+            }
+          },
+          {
+            "id": "tb_mod",
+            "name": "Insights",
+            "root": {
+              "id": "tb_mod",
+              "type": "row",
+              "children": [
+                {
+                  "id": "p_mod",
+                  "type": "block",
+                  "content": { "mod": "insights" }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "sp_unnamed",
+        "name": "",
+        "folder": "/home/user/Projects/pricewatch",
+        "tabs": []
+      }
+    ]
+  },
+  "version": 42
+}
