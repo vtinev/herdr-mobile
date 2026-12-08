@@ -5,6 +5,7 @@
 //! [`crate::registry`] and a client adapter.
 
 pub mod herdr;
+pub mod herdr_core;
 pub mod rex;
 
 use crate::service::MethodSpec;
