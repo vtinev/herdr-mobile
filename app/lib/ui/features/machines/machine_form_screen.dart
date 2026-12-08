@@ -383,6 +383,7 @@ class _FormState extends State<_Form> with RestorationMixin {
       _user,
       _session,
       _socketR.value,
+      _coreSocketR.value,
       _rexSocketR.value,
       _authR,
       _backendR,

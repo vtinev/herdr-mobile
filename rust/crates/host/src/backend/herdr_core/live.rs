@@ -257,11 +257,14 @@ impl Live {
         for attempt in 0..2 {
             let current = self.rpc.call("doc.get", json!({"name": "herdr-app"}))?;
             let version = current.get("version").and_then(Value::as_u64).unwrap_or(0);
-            let mut doc: AppDoc = current
-                .get("value")
-                .filter(|v| !v.is_null())
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
+            let mut doc: AppDoc = match current.get("value") {
+                None | Some(Value::Null) => AppDoc::default(),
+                Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
+                    RpcError::Backend(BackendError::Failed(format!(
+                        "refusing to overwrite unreadable herdr-app doc: {e}"
+                    )))
+                })?,
+            };
             mutate(&mut doc)?;
             let value = serde_json::to_value(&doc)
                 .map_err(|e| RpcError::Backend(BackendError::Failed(e.to_string())))?;

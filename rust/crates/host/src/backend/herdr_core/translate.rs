@@ -199,7 +199,13 @@ fn build_pane_view(workspace_id: &str, tab_id: &str, term: &Terminal) -> PaneVie
     j.insert("terminal_title".into(), json!(term_title));
     j.insert("terminal_title_stripped".into(), json!(term_title));
     j.insert("agent_status".into(), json!(status.name()));
-    j.insert("label".into(), json!(term.name));
+    let pane_label = term
+        .labels
+        .get("herdr.name")
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .or_else(|| term.name.clone());
+    j.insert("label".into(), json!(pane_label));
     if let Some(t) = &status_title {
         j.insert("title".into(), json!(t));
     }
@@ -452,11 +458,11 @@ impl Feed {
     /// Replaces the view and emits Herdr events for added/updated/removed panes
     /// and workspaces.
     pub fn apply(&mut self, next: View) -> Vec<Value> {
-        let old_panes: HashMap<String, Value> = self
+        let old_panes: HashMap<String, (Value, Status)> = self
             .last
             .panes
             .iter()
-            .map(|p| (p.id.clone(), p.json.clone()))
+            .map(|p| (p.id.clone(), (p.json.clone(), p.status)))
             .collect();
         let new_ids: HashSet<String> = next.panes.iter().map(|p| p.id.clone()).collect();
 
@@ -476,9 +482,10 @@ impl Feed {
         }
 
         for p in &next.panes {
-            let changed = match old_panes.get(&p.id) {
+            let prev = old_panes.get(&p.id);
+            let changed = match prev {
                 None => true,
-                Some(prev) => prev != &p.json,
+                Some((prev_json, _)) => prev_json != &p.json,
             };
             if changed {
                 let rev = self.revs.entry(p.id.clone()).or_insert(0);
@@ -488,6 +495,21 @@ impl Feed {
                     o.insert("revision".into(), json!(*rev));
                 }
                 events.push(event("pane_updated", json!({"pane": pj})));
+            }
+            if let Some((_, old_status)) = prev {
+                if *old_status != p.status {
+                    events.push(event(
+                        "pane_agent_status_changed",
+                        json!({
+                            "pane_id": p.id,
+                            "workspace_id": p.workspace_id,
+                            "tab_id": p.tab_id,
+                            "agent": p.agent,
+                            "agent_status": p.status.name(),
+                            "previous_status": old_status.name(),
+                        }),
+                    ));
+                }
             }
         }
 
@@ -608,5 +630,51 @@ mod tests {
             .find(|w| w["workspace_id"] == "sp_unnamed")
             .expect("sp_unnamed");
         assert_eq!(unnamed["label"], "pricewatch");
+    }
+
+    #[test]
+    fn feed_emits_pane_agent_status_changed_and_reads_herdr_name_label() {
+        let mut m = fixture_model();
+        let mut feed = Feed::default();
+        let _ = feed.apply(render(&m));
+
+        // Change t2n status from done -> blocked and set herdr.name label.
+        let t2n = m.terminals.get_mut("t2n").expect("t2n");
+        t2n.status.as_mut().unwrap().state = "blocked".to_string();
+        t2n.labels.insert("herdr.name".to_string(), "auth-fixer".to_string());
+
+        let events = feed.apply(render(&m));
+        assert!(
+            events.iter().any(|e| e["event"] == "pane_agent_status_changed"
+                && e["data"]["pane_id"] == "t2n"
+                && e["data"]["agent_status"] == "blocked"),
+            "{events:?}"
+        );
+        let pj = feed.pane_json("t2n").expect("t2n json");
+        assert_eq!(pj["label"], "auth-fixer");
+    }
+
+    #[test]
+    fn app_doc_roundtrip_preserves_unknown_desktop_fields() {
+        let raw = json!({
+            "activeSpaceId": "sp1",
+            "spaces": [{
+                "id": "sp1",
+                "name": null,
+                "folder": "/tmp/a",
+                "color": "#ff00ff",
+                "tabs": [{
+                    "id": "tb1",
+                    "name": null,
+                    "pinned": true,
+                    "root": null
+                }]
+            }]
+        });
+        let doc: super::super::model::AppDoc = serde_json::from_value(raw).expect("parse");
+        let out = serde_json::to_value(&doc).expect("serialize");
+        assert_eq!(out["activeSpaceId"], "sp1");
+        assert_eq!(out["spaces"][0]["color"], "#ff00ff");
+        assert_eq!(out["spaces"][0]["tabs"][0]["pinned"], true);
     }
 }

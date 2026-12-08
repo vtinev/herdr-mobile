@@ -4,8 +4,8 @@
 use super::conn::RpcError;
 use super::keys::translate_key;
 use super::live::{Live, PaneLoc};
-use super::model::{Space, Tab};
-use super::translate::Status;
+use super::model::{Space, Tab, Terminal};
+use super::translate::{pane_agent, Status, UNASSIGNED_TAB_ID, UNASSIGNED_WORKSPACE_ID};
 use crate::backend::BackendError;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -70,6 +70,12 @@ fn pane_of(live: &Live, p: &Value) -> Result<PaneLoc, Fail> {
 
 fn workspace_of(live: &Live, p: &Value) -> Result<String, Fail> {
     let id = str_param(p, "workspace_id")?;
+    if id == UNASSIGNED_WORKSPACE_ID {
+        return Err(api(
+            "invalid_request",
+            "cannot mutate synthetic unassigned terminals workspace",
+        ));
+    }
     if live.has_workspace(id) {
         return Ok(id.to_string());
     }
@@ -81,6 +87,12 @@ fn workspace_of(live: &Live, p: &Value) -> Result<String, Fail> {
 
 fn tab_of(live: &Live, p: &Value) -> Result<(String, String), Fail> {
     let id = str_param(p, "tab_id")?;
+    if id == UNASSIGNED_TAB_ID {
+        return Err(api(
+            "invalid_request",
+            "cannot mutate synthetic unassigned terminals tab",
+        ));
+    }
     if let Some(ws) = live.tab_workspace(id) {
         return Ok((ws, id.to_string()));
     }
@@ -168,37 +180,62 @@ fn send_text_chars(live: &Live, loc: &PaneLoc, text: &str) -> Result<(), Fail> {
     if text.is_empty() {
         return Ok(());
     }
+    // Never map internal newlines to bare Enter (would submit multi-line input early).
     let keys: Vec<String> = text
         .chars()
+        .filter(|c| *c != '\r')
         .map(|c| match c {
-            '\n' | '\r' => "enter".to_string(),
+            '\n' => "shift+enter".to_string(),
             '\t' => "tab".to_string(),
             ' ' => "space".to_string(),
             other => other.to_string(),
         })
         .collect();
-    live.rpc.call(
-        "terminal.keys",
-        json!({"terminal": loc.pane_id, "keys": keys}),
-    )?;
+    if !keys.is_empty() {
+        live.rpc.call(
+            "terminal.keys",
+            json!({"terminal": loc.pane_id, "keys": keys}),
+        )?;
+    }
     Ok(())
 }
 
 fn agent_prompt(live: &Live, p: &Value) -> R {
     let loc = pane_by_id(live, str_param(p, "target")?)?;
     let text = str_param(p, "text")?;
-    match live.pane_agent(&loc.pane_id) {
-        Some((_, false)) => return Err(api("agent_not_found", "no agent runs in that pane")),
-        Some((Status::Blocked, _)) => {
-            return Err(api("agent_blocked", "the agent is waiting for an answer"))
+    // Query live terminal state directly so a recently blocked agent is never
+    // prompted based on stale cached events.
+    let live_term = live
+        .rpc
+        .call("terminal.get", json!({"terminal": loc.pane_id}))?;
+    if let Ok(term) = serde_json::from_value::<Terminal>(live_term) {
+        let (status, agent) = pane_agent(&term);
+        if agent.is_none() {
+            return Err(api("agent_not_found", "no agent runs in that pane"));
         }
-        _ => {}
+        if status == Status::Blocked {
+            return Err(api("agent_blocked", "the agent is waiting for an answer"));
+        }
+    } else if let Some((status, has_agent)) = live.pane_agent(&loc.pane_id) {
+        if !has_agent {
+            return Err(api("agent_not_found", "no agent runs in that pane"));
+        }
+        if status == Status::Blocked {
+            return Err(api("agent_blocked", "the agent is waiting for an answer"));
+        }
     }
-    live.rpc.call(
+    match live.rpc.call(
         "terminal.send",
         json!({"terminal": loc.pane_id, "text": text, "force": false}),
-    )?;
-    Ok(ok())
+    ) {
+        Ok(_) => Ok(ok()),
+        Err(RpcError::Api { message, .. })
+            if message.to_ascii_lowercase().contains("blocked") =>
+        {
+            Err(api("agent_blocked", message))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn process_info(live: &Live, loc: &PaneLoc) -> R {
@@ -276,6 +313,7 @@ fn new_tab(live: &Live, p: &Value) -> R {
                 id: tab_id.clone(),
                 name: label.clone(),
                 root: Some(root.clone()),
+                extra: Map::new(),
             });
         }
         Ok(())
@@ -304,7 +342,9 @@ fn new_workspace(live: &Live, p: &Value) -> R {
                 id: tab_id.clone(),
                 name: String::new(),
                 root: Some(root.clone()),
+                extra: Map::new(),
             }],
+            extra: Map::new(),
         });
         Ok(())
     })?;

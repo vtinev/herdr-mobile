@@ -198,6 +198,15 @@ fn start_herdr_core(ctx: &StreamCtx, path: &std::path::Path) -> Result<Value, Wi
             "this machine pins a herdr-core socket; `hc server start` binds the default socket instead. Start herdr-core by hand, or clear the socket path in the machine's settings.".to_string(),
         ));
     }
+    if ctx.hello().herdr.session != "default" {
+        return Err(WireError::new(
+            ErrorCode::BadRequest,
+            format!(
+                "`hc server start` only starts the default herdr-core session (not {:?}). Start that session by hand.",
+                ctx.hello().herdr.session
+            ),
+        ));
+    }
     let home = ctx.home();
     let binary = locate_hc(home)?;
     let mut command = Command::new(&binary);

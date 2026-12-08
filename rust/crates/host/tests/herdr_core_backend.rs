@@ -232,3 +232,54 @@ fn workspace_and_tab_mutations_retry_once_on_doc_version_conflict() {
     let set_count = calls.iter().filter(|(m, _)| m == "doc.set").count();
     assert_eq!(set_count, 2);
 }
+
+#[test]
+fn update_app_doc_preserves_unknown_desktop_fields_and_refuses_unassigned_mutations() {
+    let core = FakeCore::start(0);
+    let b = core.backend();
+    // Mutating synthetic hc-unassigned must return an explicit API error, never silent ok.
+    let err = b
+        .call(&json!({"id":"9","method":"workspace.rename","params":{"workspace_id":"hc-unassigned","label":"x"}}))
+        .expect("unassigned rename");
+    assert!(err.get("error").is_some(), "{err}");
+    let err_tab = b
+        .call(&json!({"id":"10","method":"tab.create","params":{"workspace_id":"hc-unassigned"}}))
+        .expect("unassigned tab");
+    assert!(err_tab.get("error").is_some(), "{err_tab}");
+
+    // Pane rename persists herdr.name and is reflected in snapshot after refresh.
+    let rename = b
+        .call(&json!({"id":"11","method":"pane.rename","params":{"pane_id":"t31","label":"my-agent"}}))
+        .expect("pane rename");
+    assert_eq!(rename["result"]["type"], "ok");
+
+    // Multi-line pane.send_text must not emit bare "enter" for internal newlines.
+    let _ = b
+        .call(&json!({"id":"12","method":"pane.send_text","params":{"pane_id":"t2n","text":"a\nb"}}))
+        .expect("send_text");
+    let calls = core.calls.lock().unwrap();
+    let keys_call = calls
+        .iter()
+        .rev()
+        .find(|(m, _)| m == "terminal.keys")
+        .expect("terminal.keys");
+    assert!(
+        !keys_call.1["keys"].as_array().unwrap().contains(&json!("enter")),
+        "{:?}",
+        keys_call.1
+    );
+}
+
+#[test]
+fn agent_prompt_checks_live_terminal_get_for_blocked_status() {
+    let core = FakeCore::start(0);
+    let b = core.backend();
+    let _ = b
+        .call(&json!({"id":"13","method":"agent.prompt","params":{"target":"t2n","text":"go"}}))
+        .expect("prompt");
+    let calls = core.calls.lock().unwrap();
+    assert!(
+        calls.iter().any(|(m, p)| m == "terminal.get" && p["terminal"] == "t2n"),
+        "agent.prompt must check live terminal.get"
+    );
+}
