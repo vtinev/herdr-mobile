@@ -210,7 +210,14 @@ impl RpcClient {
             "jsonrpc": "2.0",
             "id": 2,
             "method": "terminal.attach",
-            "params": {"terminal": terminal, "observe": false, "history": false},
+            "params": {
+                "terminal": terminal,
+                "cols": 80,
+                "rows": 24,
+                "observe": false,
+                "resumed": true,
+                "history": 0,
+            },
         });
         let attach_bytes =
             serde_json::to_vec(&attach).map_err(|e| BackendError::Failed(e.to_string()))?;
@@ -441,6 +448,10 @@ mod tests {
             let attach_req: Value = serde_json::from_slice(&payload).expect("attach json");
             assert_eq!(attach_req["method"], "terminal.attach");
             assert_eq!(attach_req["params"]["terminal"], "t31");
+            assert_eq!(attach_req["params"]["history"], 0);
+            assert_eq!(attach_req["params"]["resumed"], true);
+            assert!(attach_req["params"]["cols"].as_u64().is_some());
+            assert!(attach_req["params"]["rows"].as_u64().is_some());
 
             // Reply with channel 7 on channel-0 DATA
             let reply = serde_json::to_vec(
