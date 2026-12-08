@@ -50,7 +50,9 @@ class ClaudeLocator implements SessionLogLocator {
     final found = await locateWith(machine.files, machine.api.paneProcessInfo, pane);
     // Claude's own pid file names its session, with no hook: that works under
     // rex too. What does not is herdr's report, so the failure says so.
-    if (found is Unlinked && machine.profile.backend == Multiplexer.rex) return Unlinked(rexUnlinkedWhy('Claude Code'));
+    if (found is Unlinked && machine.profile.backend != Multiplexer.herdr) {
+      return Unlinked(rexUnlinkedWhy('Claude Code'));
+    }
     return found;
   }
 

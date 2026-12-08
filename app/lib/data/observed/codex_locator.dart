@@ -41,7 +41,7 @@ class CodexLocator implements SessionLogLocator {
 
   @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
-    if (machine.profile.backend == Multiplexer.rex) return Unlinked(rexUnlinkedWhy('Codex'));
+    if (machine.profile.backend != Multiplexer.herdr) return Unlinked(rexUnlinkedWhy('Codex'));
     return locateWith(machine.files, pane, machineId: machine.profile.id);
   }
 

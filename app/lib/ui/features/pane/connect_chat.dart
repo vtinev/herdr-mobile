@@ -42,7 +42,7 @@ Future<void> showConnectChat(BuildContext context, MachineConnection machine, St
             'agent hook installs',
             herdr: 'This herdr is too old to install it. Run herdr integration install $target on the machine.',
           ) +
-          (machine.profile.backend == Multiplexer.rex ? ' Agent status comes from the agent itself.' : ''),
+          (machine.profile.backend != Multiplexer.herdr ? ' Agent status comes from the agent itself.' : ''),
       kind: ToastKind.failed,
     );
   } on HerdrApiException catch (e) {

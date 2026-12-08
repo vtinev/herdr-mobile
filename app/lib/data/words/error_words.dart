@@ -62,5 +62,8 @@ String _apiWords(String code, String message, String name) {
 /// (the site's own sentence, which says what to update) is shown as it was;
 /// rex never has it, so there is nothing to update and the answer is short.
 /// Why a parameter and not one sentence: each site says what it was doing.
-String unsupportedOn(Multiplexer backend, String what, {required String herdr}) =>
-    backend == Multiplexer.rex ? 'Rex doesn’t offer $what.' : herdr;
+String unsupportedOn(Multiplexer backend, String what, {required String herdr}) => switch (backend) {
+  Multiplexer.rex => 'Rex doesn’t offer $what.',
+  Multiplexer.herdrCore => 'Herdr Core doesn’t offer $what.',
+  Multiplexer.herdr => herdr,
+};
