@@ -234,7 +234,6 @@ impl EventStream {
     }
 
     /// Thread-safe handle that shuts down the underlying socket to unblock reads.
-    #[must_use]
     pub fn closer(&self) -> Box<dyn Fn() + Send + Sync> {
         match self.reader.get_ref().try_clone() {
             Ok(stream) => Box::new(move || {
