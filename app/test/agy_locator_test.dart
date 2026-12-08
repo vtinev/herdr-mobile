@@ -20,20 +20,20 @@ class _FakeFiles implements RemoteFiles {
   Future<RemoteStat> stat(String path) async {
     final content = _files[path];
     if (content == null) {
-      throw const RemoteFileException(RemoteFileErrorKind.notFound, 'not found');
+      throw RemoteFileException(RemoteFileErrorKind.notFound, 'not found');
     }
     return RemoteStat(path: path, kind: RemoteEntryKind.file, size: utf8.encode(content).length);
   }
 
   @override
-  Future<Uint8List> read(String path, {int offset = 0, int? length}) async {
+  Future<Uint8List> read(String path, {int offset = 0, int length = remoteReadCap, RemoteStat? ifMatch}) async {
     final content = _files[path];
     if (content == null) {
-      throw const RemoteFileException(RemoteFileErrorKind.notFound, 'not found');
+      throw RemoteFileException(RemoteFileErrorKind.notFound, 'not found');
     }
     final all = Uint8List.fromList(utf8.encode(content));
     final start = offset.clamp(0, all.length);
-    final end = length == null ? all.length : (start + length).clamp(start, all.length);
+    final end = (start + length).clamp(start, all.length);
     return Uint8List.sublistView(all, start, end);
   }
 
@@ -41,8 +41,16 @@ class _FakeFiles implements RemoteFiles {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Pane _pane({String? cwd}) =>
-    Pane(id: 't31', workspaceId: 'sp1', tabId: 'tb1', agent: 'antigravity', status: AgentStatus.working, cwd: cwd);
+Pane _pane({String? cwd}) => Pane(
+  id: 't31',
+  workspaceId: 'sp1',
+  tabId: 'tb1',
+  agent: 'antigravity',
+  status: AgentStatus.working,
+  focused: false,
+  title: '',
+  cwd: cwd,
+);
 
 void main() {
   test('AgyLocator picks newest conversation matching pane workspace', () async {

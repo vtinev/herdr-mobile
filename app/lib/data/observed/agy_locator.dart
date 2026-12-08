@@ -94,10 +94,6 @@ class AgyLocator implements SessionLogLocator {
     RemoteFileErrorKind.permission ||
     RemoteFileErrorKind.notAFile ||
     RemoteFileErrorKind.notADirectory => true,
-    RemoteFileErrorKind.tooLarge ||
-    RemoteFileErrorKind.invalidPath ||
-    RemoteFileErrorKind.unsupported ||
-    RemoteFileErrorKind.network ||
-    RemoteFileErrorKind.failed => false,
+    _ => false,
   };
 }
