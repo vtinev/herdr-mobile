@@ -2,7 +2,7 @@
 //! `agent.prompt`, `tab.*`, `workspace.*`) against a live `herdr-core` server.
 
 use super::conn::{RpcClient, RpcError};
-use super::keys::translate_key;
+use super::keys::{key_bytes, translate_key};
 use super::live::{Live, PaneLoc};
 use super::model::{Space, Tab, Terminal};
 use super::translate::{pane_agent, Status, UNASSIGNED_TAB_ID, UNASSIGNED_WORKSPACE_ID};
@@ -165,12 +165,25 @@ fn send_keys(live: &Live, loc: &PaneLoc, keys: &Value) -> Result<(), Fail> {
             translate_key(n).ok_or_else(|| api("invalid_request", format!("unknown key `{n}`")))
         })
         .collect::<Result<_, _>>()?;
-    if !mapped.is_empty() {
-        live.rpc.call(
-            "terminal.keys",
-            json!({"terminal": loc.pane_id, "keys": mapped}),
-        )?;
+    if mapped.is_empty() {
+        return Ok(());
     }
+    // Prefer instant framed attach DATA so interactive TUI drivers (like
+    // ClaudeAskDriver) don't trip over `terminal.keys`'s ~3s quiet wait.
+    if let Some(raw) = names
+        .iter()
+        .map(|n| key_bytes(n))
+        .collect::<Option<Vec<Vec<u8>>>>()
+    {
+        let flat: Vec<u8> = raw.into_iter().flatten().collect();
+        if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, &flat).is_ok() {
+            return Ok(());
+        }
+    }
+    live.rpc.call(
+        "terminal.keys",
+        json!({"terminal": loc.pane_id, "keys": mapped}),
+    )?;
     Ok(())
 }
 
@@ -423,6 +436,7 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
                 .and_then(Value::as_str)
                 .filter(|t| !t.is_empty());
             let keys_val = p.get("keys").filter(|k| !k.is_null());
+            let mut key_names: Vec<&str> = Vec::new();
             if let Some(keys) = keys_val {
                 // Validate keys before sending text.
                 for k in keys.as_array().into_iter().flatten() {
@@ -430,13 +444,31 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
                         if translate_key(n).is_none() {
                             return Err(api("invalid_request", format!("unknown key `{n}`")));
                         }
+                        key_names.push(n);
                     }
                 }
             }
-            // Fast path: text + ["enter"] maps natively to `terminal.send` (bracketed paste + Enter).
-            let is_only_enter = keys_val
-                .and_then(Value::as_array)
-                .is_some_and(|a| a.len() == 1 && a[0].as_str() == Some("enter"));
+            // Instant path: send text + encoded key bytes in one framed attach DATA write.
+            if let Some(encoded_keys) = key_names
+                .iter()
+                .map(|n| key_bytes(n))
+                .collect::<Option<Vec<Vec<u8>>>>()
+            {
+                let mut payload = Vec::new();
+                if let Some(t) = text {
+                    payload.extend_from_slice(t.as_bytes());
+                }
+                for kb in encoded_keys {
+                    payload.extend_from_slice(&kb);
+                }
+                if payload.is_empty()
+                    || RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, &payload).is_ok()
+                {
+                    return Ok(ok());
+                }
+            }
+            // Fallback for servers without framed mode (e.g. simple unit mocks).
+            let is_only_enter = key_names.len() == 1 && key_names[0] == "enter";
             if let (Some(t), true) = (text, is_only_enter) {
                 live.rpc.call(
                     "terminal.send",
