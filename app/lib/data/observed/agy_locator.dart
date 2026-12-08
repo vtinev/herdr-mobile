@@ -26,7 +26,7 @@ class AgyLocator implements SessionLogLocator {
   Future<LogLocation> locate(MachineConnection machine, Pane pane) => locateWith(machine.files, pane);
 
   Future<LogLocation> locateWith(RemoteFiles files, Pane pane) async {
-    final targetCwd = _normPath(pane.foregroundCwd ?? pane.cwd);
+    final targetCwd = _normPath(pane.cwd);
     if (targetCwd == null) return const NotYet(notYetWhy);
 
     final home = await files.home();

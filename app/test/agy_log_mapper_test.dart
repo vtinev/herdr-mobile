@@ -19,16 +19,12 @@ void main() {
     expect(u.length, 1);
     final um = u.first as MessageUpsert;
     expect(um.role, MessageRole.user);
-    expect((um.content.first as TextBlock).text, 'Fix the bug');
+    expect((um.content!.first as TextBlock).text, 'Fix the bug');
     expect(m.turnEnded, isFalse);
 
     // 2. System message notification is ignored.
     final sys = m.map(
-      jsonEncode({
-        'step_index': 1,
-        'type': 'USER_INPUT',
-        'content': '<SYSTEM_MESSAGE>Task finished</SYSTEM_MESSAGE>',
-      }),
+      jsonEncode({'step_index': 1, 'type': 'USER_INPUT', 'content': '<SYSTEM_MESSAGE>Task finished</SYSTEM_MESSAGE>'}),
     );
     expect(sys, isEmpty);
 
@@ -59,12 +55,7 @@ void main() {
 
     // 5. Final planner response with no tool_calls ends the turn.
     final p2 = m.map(
-      jsonEncode({
-        'step_index': 4,
-        'type': 'PLANNER_RESPONSE',
-        'status': 'DONE',
-        'content': 'Done fixing.',
-      }),
+      jsonEncode({'step_index': 4, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'content': 'Done fixing.'}),
     );
     expect(p2.whereType<MessageUpsert>().first.role, MessageRole.agent);
     expect(m.turnEnded, isTrue);

@@ -41,15 +41,8 @@ class _FakeFiles implements RemoteFiles {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Pane _pane({String? cwd, String? fgCwd}) => Pane(
-  id: 't31',
-  workspaceId: 'sp1',
-  tabId: 'tb1',
-  agent: 'antigravity',
-  status: AgentStatus.working,
-  cwd: cwd,
-  foregroundCwd: fgCwd,
-);
+Pane _pane({String? cwd}) =>
+    Pane(id: 't31', workspaceId: 'sp1', tabId: 'tb1', agent: 'antigravity', status: AgentStatus.working, cwd: cwd);
 
 void main() {
   test('AgyLocator picks newest conversation matching pane workspace', () async {
