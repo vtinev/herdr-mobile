@@ -214,14 +214,16 @@ class SshTransport implements HerdrTransport {
     if (profile.backend == Multiplexer.herdr) _muxRetryAt = DateTime.now().add(_muxRetryDelay);
   }
 
-  /// What a rex machine answers where a herdr machine falls back to its
-  /// bridge: there is none, and the person is told what the host said (rex not
-  /// running, no socket) instead of being shown a herdr failure.
-  HerdrTransportException _rexUnavailable() {
+  /// What a host-only backend (rex, herdr-core) answers where a herdr machine
+  /// falls back to its bridge: there is none, and the person is told what the
+  /// host said instead of being shown a legacy herdr bridge failure.
+  HerdrTransportException _hostOnlyUnavailable() {
     final why = _muxReason ?? 'the agent helper could not reach it';
-    final startsWithRex = why.toLowerCase().startsWith('rex');
+    final name = profile.backend.label;
+    final startsWithName = why.toLowerCase().startsWith(name.toLowerCase());
+    final title = '${name[0].toUpperCase()}${name.substring(1)}';
     return HerdrTransportException(
-      startsWithRex ? '${why[0].toUpperCase()}${why.substring(1)}' : 'Rex isn’t available here: $why',
+      startsWithName ? '${why[0].toUpperCase()}${why.substring(1)}' : '$title isn’t available here: $why',
       plain: true,
     );
   }
@@ -884,8 +886,8 @@ class SshTransport implements HerdrTransport {
   }
 
   Future<Map<String, dynamic>> _bridgeRequest(String method, Map<String, dynamic> params) async {
-    // The bridge speaks herdr's socket protocol: rex has no such channel.
-    if (profile.backend == Multiplexer.rex) throw _rexUnavailable();
+    // The bridge speaks herdr's socket protocol: rex and herdr-core have no such channel.
+    if (profile.backend != Multiplexer.herdr) throw _hostOnlyUnavailable();
     final session = await _open(_command);
     final stderr = utf8.decodeStream(session.stderr).catchError((Object _) => '');
     try {
@@ -960,7 +962,7 @@ class SshTransport implements HerdrTransport {
     // One channel per subscription through the bridge command, for a host
     // without the helper (or while herdr's socket is not there for it).
     Future<void> subscribeBridge() async {
-      if (profile.backend == Multiplexer.rex) throw _rexUnavailable();
+      if (profile.backend != Multiplexer.herdr) throw _hostOnlyUnavailable();
       final s = session = await _open(_command);
       if (out.isClosed || cancelled) {
         s.close();

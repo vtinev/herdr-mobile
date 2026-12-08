@@ -206,9 +206,11 @@ class _MachineViewState extends State<_MachineView> {
                 hasScrollBody: false,
                 child: EmptyState(
                   title: 'No workspaces',
-                  message: machine.profile.backend == Multiplexer.rex
-                      ? 'Start an agent in rex and it will show up here.'
-                      : 'Create a workspace in herdr and it will show up here.',
+                  message: switch (machine.profile.backend) {
+                    Multiplexer.rex => 'Start an agent in rex and it will show up here.',
+                    Multiplexer.herdrCore => 'Start an agent in herdr-app or hc and it will show up here.',
+                    Multiplexer.herdr => 'Create a workspace in herdr and it will show up here.',
+                  },
                 ),
               )
             else

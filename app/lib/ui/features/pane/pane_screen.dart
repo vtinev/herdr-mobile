@@ -264,9 +264,11 @@ class _PaneScreenState extends State<PaneScreen> {
               icon: HerdrIcons.message,
               // rex says no session: there is no hook to install, and the row
               // says so instead of leading to a failure.
-              unavailable: machine.profile.backend == Multiplexer.rex
-                  ? 'Rex doesn’t tell the app which session an agent runs.'
-                  : null,
+              unavailable: switch (machine.profile.backend) {
+                Multiplexer.rex => 'Rex doesn’t tell the app which session an agent runs.',
+                Multiplexer.herdrCore => 'Herdr Core doesn’t tell the app which session an agent runs.',
+                Multiplexer.herdr => null,
+              },
               onTap: () => unawaited(showConnectChat(context, machine, _paneId, connectTarget)),
             ),
           _duplicateAction(),

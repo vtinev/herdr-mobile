@@ -179,6 +179,66 @@
       ]
     },
     {
+      "name": "herdr-core",
+      "methods": [
+        {
+          "name": "mux",
+          "kind": "stream",
+          "class": "interactive",
+          "summary": "Pipelined requests to the backend's own API. The host sends one MSG {\"ready\":true} once the backend is reachable (END error `unavailable` before it when it is not), then the client sends MSG {id,method,params,have?} per request and gets exactly one MSG per request, out of order: the backend's response object, cut down by projections[method]. session.snapshot and pane.read answers carry seq and rows or a delta against the answer `have` names.",
+          "args": {
+            "session": "default",
+            "socket": null,
+            "projections": {
+              "pane.read": {
+                "id": true,
+                "error": true,
+                "result": {
+                  "read": {
+                    "text": true,
+                    "truncated": true
+                  }
+                }
+              }
+            },
+            "delta": {
+              "min_chars": 512,
+              "max_rows": 4000,
+              "keep": 256,
+              "keep_chars": 4194304
+            }
+          },
+          "result": {}
+        },
+        {
+          "name": "events",
+          "kind": "stream",
+          "class": "interactive",
+          "summary": "The backend's event feed. First MSG is the backend's acknowledgement; then one MSG per event cut down to `projection` (a line that is not JSON arrives as a JSON string). Open with zctx. Optional `coalesce_ms` (integer 0..=5000, default 0 = off; larger values are capped at 5000, a non-integer is bad_request): per pane_id, a pane_updated whose pruned data.pane equals the last one sent is dropped, the first after a quiet period goes out at once and later ones inside the window are held and only the latest is sent when the window ends; any other event is sent at once, after the held update of the pane it names (after all held updates when it names no pane). Frames of this stream are batched by the writer (30 ms).",
+          "args": {
+            "session": "default",
+            "socket": null,
+            "subscriptions": [
+              {
+                "type": "pane.updated"
+              }
+            ],
+            "projection": {
+              "event": true,
+              "data": {
+                "pane": {
+                  "pane_id": true,
+                  "agent_status": true
+                }
+              }
+            },
+            "coalesce_ms": 250
+          },
+          "result": {}
+        }
+      ]
+    },
+    {
       "name": "herdrctl",
       "methods": [
         {

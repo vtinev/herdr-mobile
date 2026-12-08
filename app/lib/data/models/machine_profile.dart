@@ -10,15 +10,23 @@ enum SshAuth { key, password, none }
 /// the service and the words, nothing else.
 enum Multiplexer {
   herdr,
+  herdrCore,
   rex;
 
-  /// The host service name (`herdr`, `rex`).
-  String get service => name;
+  /// The host service name (`herdr`, `herdr-core`, `rex`).
+  String get service => switch (this) {
+    Multiplexer.herdr => 'herdr',
+    Multiplexer.herdrCore => 'herdr-core',
+    Multiplexer.rex => 'rex',
+  };
 
   /// What the person calls it, in messages.
-  String get label => name;
+  String get label => service;
 
-  static Multiplexer parse(Object? raw) => Multiplexer.values.asNameMap()[raw] ?? Multiplexer.herdr;
+  static Multiplexer parse(Object? raw) {
+    if (raw == 'herdr-core' || raw == 'herdrCore') return Multiplexer.herdrCore;
+    return Multiplexer.values.asNameMap()[raw] ?? Multiplexer.herdr;
+  }
 }
 
 /// A saved remote machine running herdr or rex. Secrets (private key, passphrase, password)
@@ -126,7 +134,7 @@ class MachineProfile {
     if (hostKeyFingerprint != null) 'hostKeyFingerprint': hostKeyFingerprint,
     'enabled': enabled,
     // Only when it is not the default: a stored herdr machine stays as it was.
-    if (backend != Multiplexer.herdr) 'backend': backend.name,
+    if (backend != Multiplexer.herdr) 'backend': backend.service,
   };
 }
 

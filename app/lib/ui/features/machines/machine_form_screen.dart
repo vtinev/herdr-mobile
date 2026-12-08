@@ -88,10 +88,13 @@ class _FormState extends State<_Form> with RestorationMixin {
   late final _portR = RestorableTextEditingController(text: '${widget.existing?.port ?? 22}');
   late final _userR = RestorableTextEditingController(text: widget.existing?.username);
   late final _sessionR = RestorableTextEditingController(text: widget.existing?.session ?? 'default');
-  // One socket field per backend: herdr's API socket and rex's socket are not
-  // the same thing, and typing one must not leak into the other.
+  // One socket field per backend: herdr's API socket, herdr-core's socket, and
+  // rex's socket are not the same thing, and typing one must not leak into another.
   late final _socketR = RestorableTextEditingController(
-    text: widget.existing?.backend == Multiplexer.rex ? null : widget.existing?.socketPath,
+    text: (widget.existing?.backend ?? Multiplexer.herdr) == Multiplexer.herdr ? widget.existing?.socketPath : null,
+  );
+  late final _coreSocketR = RestorableTextEditingController(
+    text: widget.existing?.backend == Multiplexer.herdrCore ? widget.existing?.socketPath : null,
   );
   late final _rexSocketR = RestorableTextEditingController(
     text: widget.existing?.backend == Multiplexer.rex ? widget.existing?.socketPath : null,
@@ -117,7 +120,11 @@ class _FormState extends State<_Form> with RestorationMixin {
   TextEditingController get _port => _portR.value;
   TextEditingController get _user => _userR.value;
   TextEditingController get _session => _sessionR.value;
-  TextEditingController get _socket => _backend == Multiplexer.rex ? _rexSocketR.value : _socketR.value;
+  TextEditingController get _socket => switch (_backend) {
+    Multiplexer.herdr => _socketR.value,
+    Multiplexer.herdrCore => _coreSocketR.value,
+    Multiplexer.rex => _rexSocketR.value,
+  };
   SshAuth get _auth => SshAuth.values[_authR.value];
   Multiplexer get _backend => Multiplexer.values[_backendR.value];
   bool get _advanced => _advancedR.value;
@@ -141,6 +148,7 @@ class _FormState extends State<_Form> with RestorationMixin {
     registerForRestoration(_userR, 'user');
     registerForRestoration(_sessionR, 'session');
     registerForRestoration(_socketR, 'socket');
+    registerForRestoration(_coreSocketR, 'core_socket');
     registerForRestoration(_rexSocketR, 'rex_socket');
     registerForRestoration(_authR, 'auth');
     registerForRestoration(_backendR, 'backend');
@@ -175,7 +183,7 @@ class _FormState extends State<_Form> with RestorationMixin {
 
   @override
   void dispose() {
-    for (final r in [_labelR, _hostR, _portR, _userR, _sessionR, _socketR, _rexSocketR]) {
+    for (final r in [_labelR, _hostR, _portR, _userR, _sessionR, _socketR, _coreSocketR, _rexSocketR]) {
       r.dispose();
     }
     _authR.dispose();
@@ -258,7 +266,7 @@ class _FormState extends State<_Form> with RestorationMixin {
   bool _validate() {
     final hiddenProblem =
         !_advanced &&
-        (_backend == Multiplexer.rex ? _rexSocketError(_socket.text) : _sessionError(_session.text)) != null;
+        (_backend == Multiplexer.herdr ? _sessionError(_session.text) : _rexSocketError(_socket.text)) != null;
     if (hiddenProblem) {
       setState(() => _advancedR.value = true);
       _validateOnceMounted();
@@ -350,7 +358,8 @@ class _FormState extends State<_Form> with RestorationMixin {
         _port.text != '${e?.port ?? 22}' ||
         _user.text != (e?.username ?? '') ||
         _session.text != (e?.session ?? 'default') ||
-        _socketR.value.text != (e?.backend == Multiplexer.rex ? '' : e?.socketPath ?? '') ||
+        _socketR.value.text != ((e?.backend ?? Multiplexer.herdr) == Multiplexer.herdr ? e?.socketPath ?? '' : '') ||
+        _coreSocketR.value.text != (e?.backend == Multiplexer.herdrCore ? e?.socketPath ?? '' : '') ||
         _rexSocketR.value.text != (e?.backend == Multiplexer.rex ? e?.socketPath ?? '' : '') ||
         _auth != (e?.auth ?? SshAuth.key) ||
         _backend != (e?.backend ?? Multiplexer.herdr) ||
@@ -371,6 +380,7 @@ class _FormState extends State<_Form> with RestorationMixin {
       _user,
       _session,
       _socketR.value,
+      _coreSocketR.value,
       _rexSocketR.value,
       _authR,
       _backendR,
@@ -657,6 +667,22 @@ class _FormState extends State<_Form> with RestorationMixin {
                                       controller: _socketR.value,
                                       hint: '~/.config/herdr/herdr.sock',
                                       helper: 'Only used when herdr lacks remote-api-bridge',
+                                    ),
+                                  ] else if (_backend == Multiplexer.herdrCore) ...[
+                                    LabeledField(
+                                      key: _sessionKey,
+                                      label: 'herdr-core session',
+                                      controller: _session,
+                                      helper: 'Default is "default"',
+                                      validator: _sessionError,
+                                    ),
+                                    LabeledField(
+                                      key: _socketKey,
+                                      label: 'herdr-core socket path (optional)',
+                                      controller: _coreSocketR.value,
+                                      hint: '/run/user/1000/herdr-core/default.sock',
+                                      helper: 'Leave empty to auto-discover on Linux',
+                                      validator: _rexSocketError,
                                     ),
                                   ] else
                                     LabeledField(

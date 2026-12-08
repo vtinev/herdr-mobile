@@ -1,0 +1,82 @@
+{
+  "terminals": [
+    {
+      "address": "t2n",
+      "argv": ["sh", "-c", "claude"],
+      "cols": 200,
+      "rows": 50,
+      "cwd": "/home/user",
+      "foreground": {
+        "argv": ["claude"],
+        "cwd": "/home/user/proj",
+        "name": "claude",
+        "pid": 1001
+      },
+      "labels": {
+        "herdr.space": "sp1",
+        "herdr.tab": "tb1"
+      },
+      "name": null,
+      "pid": 1000,
+      "state": "live",
+      "status": {
+        "app": "claude",
+        "state": "done",
+        "msg": "All tests pass",
+        "title": "Fix auth"
+      },
+      "status_ms": 1700000001000,
+      "title": "Claude Code"
+    },
+    {
+      "address": "t31",
+      "argv": ["sh", "-c", "agy"],
+      "cols": 214,
+      "rows": 56,
+      "cwd": "/home/user/openoutreach",
+      "foreground": {
+        "argv": ["agy"],
+        "cwd": "/home/user/openoutreach",
+        "name": "agy",
+        "pid": 2001
+      },
+      "labels": {
+        "herdr.space": "sp1",
+        "herdr.tab": "tb2"
+      },
+      "name": null,
+      "pid": 2000,
+      "state": "live",
+      "status": {
+        "app": "antigravity",
+        "state": "blocked",
+        "kind": "permission",
+        "msg": "Run git push?"
+      },
+      "status_ms": 1700000002000,
+      "title": ""
+    },
+    {
+      "address": "t99",
+      "argv": ["codex"],
+      "cols": 120,
+      "rows": 40,
+      "cwd": "/home/user/standalone",
+      "foreground": {
+        "argv": ["codex"],
+        "cwd": "/home/user/standalone",
+        "name": "codex",
+        "pid": 3001
+      },
+      "labels": {},
+      "name": "solo-codex",
+      "pid": 3000,
+      "state": "live",
+      "status": null,
+      "status_ms": null,
+      "title": ""
+    }
+  ],
+  "hidden_finished": 0,
+  "machines": []
+}

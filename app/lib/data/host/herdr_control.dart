@@ -64,7 +64,7 @@ class HerdrControl {
 
   /// Whether the machine's multiplexer is running, and the socket path.
   Future<HerdrState> status() => _supported(() async {
-    final answer = await _transport.hostCall('herdrctl', 'status', {'backend': _backend.name});
+    final answer = await _transport.hostCall('herdrctl', 'status', {'backend': _backend.service});
     if (answer is! Map) throw const HostException('bad_response', 'herdrctl.status answered something else');
     return HerdrState.fromJson(answer.cast<String, Object?>());
   });
@@ -73,7 +73,7 @@ class HerdrControl {
   /// the host). [HerdrStart.started] is false when it was already running.
   Future<HerdrStart> start() => _supported(() async {
     final answer = await _transport.hostCall('herdrctl', 'start', {
-      'backend': _backend.name,
+      'backend': _backend.service,
     }, const Duration(seconds: 20));
     if (answer is! Map) throw const HostException('bad_response', 'herdrctl.start answered something else');
     return HerdrStart.fromJson(answer.cast<String, Object?>());
