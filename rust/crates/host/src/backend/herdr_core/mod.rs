@@ -4,12 +4,20 @@
 //! 2.0 over `herdr-core`'s local Unix socket.
 
 pub mod conn;
+pub mod keys;
+pub mod live;
+pub mod methods;
 pub mod model;
 pub mod translate;
 
 use crate::backend::herdr::is_safe_session;
+use crate::backend::{Availability, Backend, BackendError, EventSource};
+use serde_json::Value;
+use std::collections::HashMap;
 use std::os::unix::fs::FileTypeExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
+use wire::{ClientHello, HerdrHello};
 
 /// The longest path a unix socket address holds (`sun_path` is 108 with its NUL).
 pub const MAX_SOCKET_PATH: usize = 107;
@@ -98,6 +106,120 @@ pub fn socket_path(
         .find(|p| std::fs::metadata(p).is_ok_and(|m| m.file_type().is_socket()))
         .unwrap_or(&candidates[0])
         .clone())
+}
+
+struct Shared {
+    path: PathBuf,
+    slot: Mutex<Option<Arc<live::Live>>>,
+}
+
+impl Shared {
+    fn live(&self) -> Result<Arc<live::Live>, BackendError> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(live) = slot.as_ref().filter(|l| !l.is_dead()) {
+            return Ok(Arc::clone(live));
+        }
+        *slot = None;
+        let live = live::Live::dial(&self.path)?;
+        *slot = Some(Arc::clone(&live));
+        Ok(live)
+    }
+}
+
+static SHARED: LazyLock<Mutex<HashMap<PathBuf, Weak<Shared>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn shared(path: &Path) -> Arc<Shared> {
+    let mut reg = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(s) = reg.get(path).and_then(Weak::upgrade) {
+        return s;
+    }
+    let s = Arc::new(Shared {
+        path: path.to_path_buf(),
+        slot: Mutex::new(None),
+    });
+    reg.insert(path.to_path_buf(), Arc::downgrade(&s));
+    s
+}
+
+/// `herdr-core` backend implementing [`Backend`].
+#[derive(Clone, Debug, Default)]
+pub struct HerdrCoreBackend {
+    dirs: Option<RuntimeDirs>,
+    bound: Option<Result<PathBuf, String>>,
+}
+
+impl HerdrCoreBackend {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn with_runtime_dirs(dirs: RuntimeDirs) -> Self {
+        Self {
+            dirs: Some(dirs),
+            bound: None,
+        }
+    }
+
+    pub fn resolve(&self, hello: &ClientHello) -> Result<PathBuf, String> {
+        let dirs = self.dirs.clone().unwrap_or_else(RuntimeDirs::from_env);
+        socket_path(hello.herdr.socket.as_deref(), &hello.herdr.session, &dirs)
+    }
+
+    fn socket(&self) -> Result<PathBuf, BackendError> {
+        let found = match &self.bound {
+            Some(found) => found.clone(),
+            None => self.resolve(&ClientHello {
+                proto: wire::PROTO,
+                client: wire::ClientInfo {
+                    name: String::new(),
+                    version: String::new(),
+                },
+                herdr: HerdrHello::default(),
+            }),
+        };
+        found.map_err(BackendError::Unavailable)
+    }
+}
+
+impl Backend for HerdrCoreBackend {
+    fn id(&self) -> &'static str {
+        "herdr-core"
+    }
+
+    fn discover(&self, hello: &ClientHello) -> Availability {
+        let path = match self.resolve(hello) {
+            Ok(p) => p,
+            Err(reason) => return Availability::Unavailable { reason },
+        };
+        match std::fs::metadata(&path) {
+            Ok(m) if m.file_type().is_socket() => Availability::Available,
+            _ => Availability::Unavailable {
+                reason: format!("no herdr-core socket at {}", path.display()),
+            },
+        }
+    }
+
+    fn bind(&self, hello: &ClientHello) -> Self {
+        Self {
+            dirs: self.dirs.clone(),
+            bound: Some(self.resolve(hello)),
+        }
+    }
+
+    fn call(&self, request: &Value) -> Result<Value, BackendError> {
+        let path = self.socket()?;
+        let live = shared(&path).live()?;
+        methods::dispatch(&live, request)
+    }
+
+    fn subscribe(&self, _request: &Value) -> Result<Box<dyn EventSource>, BackendError> {
+        let path = self.socket()?;
+        let live = shared(&path).live()?;
+        Ok(live.subscribe())
+    }
 }
 
 #[cfg(test)]
