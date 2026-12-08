@@ -187,13 +187,22 @@ fn send_keys(live: &Live, loc: &PaneLoc, keys: &Value) -> Result<(), Fail> {
     Ok(())
 }
 
+fn bracketed_paste(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + 12);
+    out.extend_from_slice(b"\x1b[200~");
+    out.extend_from_slice(text.as_bytes());
+    out.extend_from_slice(b"\x1b[201~");
+    out
+}
+
 fn send_text_bytes(live: &Live, loc: &PaneLoc, text: &str) -> Result<(), Fail> {
     if text.is_empty() {
         return Ok(());
     }
-    // Prefer framed terminal.attach DATA so punctuation (`_`, `/`, `.`), paths,
-    // and multi-line text reach the PTY verbatim without `terminal.keys` limits.
-    if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, text.as_bytes()).is_ok() {
+    // Wrap in bracketed paste so Claude Code / Codex treat pasted image paths
+    // as attachments rather than concatenated keystrokes.
+    let pasted = bracketed_paste(text);
+    if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, &pasted).is_ok() {
         return Ok(());
     }
     // Fallback for servers without framed mode (e.g. simple unit mocks).
@@ -216,14 +225,10 @@ fn send_text_bytes(live: &Live, loc: &PaneLoc, text: &str) -> Result<(), Fail> {
     Ok(())
 }
 
-fn agent_prompt(live: &Live, p: &Value) -> R {
-    let loc = pane_by_id(live, str_param(p, "target")?)?;
-    let text = str_param(p, "text")?;
-    // Query live terminal state directly so a recently blocked agent is never
-    // prompted based on stale cached events.
+fn check_prompt_ready(live: &Live, pane_id: &str) -> Result<(), Fail> {
     let live_term = live
         .rpc
-        .call("terminal.get", json!({"terminal": loc.pane_id}))?;
+        .call("terminal.get", json!({"terminal": pane_id}))?;
     if let Ok(term) = serde_json::from_value::<Terminal>(live_term) {
         let (status, agent) = pane_agent(&term);
         if agent.is_none() {
@@ -232,7 +237,7 @@ fn agent_prompt(live: &Live, p: &Value) -> R {
         if status == Status::Blocked {
             return Err(api("agent_blocked", "the agent is waiting for an answer"));
         }
-    } else if let Some((status, has_agent)) = live.pane_agent(&loc.pane_id) {
+    } else if let Some((status, has_agent)) = live.pane_agent(pane_id) {
         if !has_agent {
             return Err(api("agent_not_found", "no agent runs in that pane"));
         }
@@ -240,6 +245,26 @@ fn agent_prompt(live: &Live, p: &Value) -> R {
             return Err(api("agent_blocked", "the agent is waiting for an answer"));
         }
     }
+    Ok(())
+}
+
+fn agent_prompt(live: &Live, p: &Value) -> R {
+    let loc = pane_by_id(live, str_param(p, "target")?)?;
+    let text = str_param(p, "text")?;
+    check_prompt_ready(live, &loc.pane_id)?;
+
+    // Prefer framed attach bracketed paste + Enter (matching rex/methods.rs):
+    // `hc terminal.send` holds up to 60s when a draft (like a pasted image path)
+    // is already in the terminal input.
+    let pasted = bracketed_paste(text);
+    if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, &pasted).is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        check_prompt_ready(live, &loc.pane_id)?;
+        if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, b"\r").is_ok() {
+            return Ok(ok());
+        }
+    }
+
     match live.rpc.call(
         "terminal.send",
         json!({"terminal": loc.pane_id, "text": text, "force": false}),
@@ -448,7 +473,7 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
                     }
                 }
             }
-            // Instant path: send text + encoded key bytes in one framed attach DATA write.
+            // Instant path: send bracketed-pasted text + encoded key bytes via framed attach DATA.
             if let Some(encoded_keys) = key_names
                 .iter()
                 .map(|n| key_bytes(n))
@@ -456,7 +481,7 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
             {
                 let mut payload = Vec::new();
                 if let Some(t) = text {
-                    payload.extend_from_slice(t.as_bytes());
+                    payload.extend_from_slice(&bracketed_paste(t));
                 }
                 for kb in encoded_keys {
                     payload.extend_from_slice(&kb);
