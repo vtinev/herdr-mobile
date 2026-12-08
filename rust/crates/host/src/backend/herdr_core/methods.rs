@@ -137,6 +137,8 @@ fn pane_read(live: &Live, loc: &PaneLoc, p: &Value) -> R {
     // would wipe every row to empty and break choice/permission detection.
     let text = raw.replace('\r', "");
     let truncated = !r.get("complete").and_then(Value::as_bool).unwrap_or(true);
+    let rev = revision(&text);
+    live.note_watch(&loc.pane_id, Some(rev));
     Ok(json!({
         "type": "pane_read",
         "read": {
@@ -145,7 +147,7 @@ fn pane_read(live: &Live, loc: &PaneLoc, p: &Value) -> R {
             "tab_id": loc.tab_id,
             "source": source,
             "format": "plain",
-            "revision": revision(&text),
+            "revision": rev,
             "text": text,
             "truncated": truncated,
         }

@@ -461,6 +461,14 @@ impl Feed {
         })
     }
 
+    /// Bumps a pane's revision and emits `pane_updated` when its screen changed.
+    pub fn touch(&mut self, id: &str) -> Option<Value> {
+        self.pane(id)?;
+        let rev = self.revs.entry(id.to_string()).or_insert(1);
+        *rev += 1;
+        Some(event("pane_updated", json!({"pane": self.pane_json(id)?})))
+    }
+
     /// Replaces the view and emits Herdr events for added/updated/removed panes
     /// and workspaces.
     pub fn apply(&mut self, next: View) -> Vec<Value> {

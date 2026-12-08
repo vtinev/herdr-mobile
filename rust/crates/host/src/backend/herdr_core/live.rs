@@ -6,10 +6,11 @@ use super::model::{AppDoc, Model};
 use super::translate::{render, Feed, Status};
 use crate::backend::{BackendError, EventSource};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -63,11 +64,17 @@ impl SubQueue {
     }
 }
 
+struct WatchedPane {
+    until: Instant,
+    last_hash: Option<u64>,
+}
+
 pub struct Live {
     pub path: PathBuf,
     pub rpc: RpcClient,
     state: Mutex<(Model, Feed)>,
     subs: Mutex<Vec<Arc<SubQueue>>>,
+    watched: Mutex<HashMap<String, WatchedPane>>,
     dead: AtomicBool,
 }
 
@@ -109,8 +116,27 @@ impl Live {
             rpc,
             state: Mutex::new((model, feed)),
             subs: Mutex::new(Vec::new()),
+            watched: Mutex::new(HashMap::new()),
             dead: AtomicBool::new(false),
         });
+
+        // Lightweight watcher for panes actively read/typed into: `herdr-core`
+        // `events.subscribe` does not emit per-byte PTY events, so watching the
+        // active pane for 5s after each read/write pushes `pane_updated` within
+        // 250ms while costing zero CPU/radio at rest.
+        {
+            let weak = Arc::downgrade(&live);
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(250));
+                let Some(live) = weak.upgrade() else {
+                    break;
+                };
+                if live.is_dead() {
+                    break;
+                }
+                live.poll_watched();
+            });
+        }
 
         // Start background event stream; if subscribe fails (e.g. test server
         // without events), continue serving request/response cleanly.
@@ -283,6 +309,64 @@ impl Live {
         Err(RpcError::Backend(BackendError::Failed(
             "herdr-app doc update conflicted twice".to_string(),
         )))
+    }
+
+    /// Marks `pane_id` as actively viewed/interacted with for 5s so screen
+    /// changes emit `pane_updated` within ~250ms.
+    pub fn note_watch(&self, pane_id: &str, hash: Option<u64>) {
+        let mut w = lock(&self.watched);
+        let entry = w.entry(pane_id.to_string()).or_insert(WatchedPane {
+            until: Instant::now() + Duration::from_secs(5),
+            last_hash: hash,
+        });
+        entry.until = Instant::now() + Duration::from_secs(5);
+        if hash.is_some() {
+            entry.last_hash = hash;
+        }
+    }
+
+    fn poll_watched(&self) {
+        let now = Instant::now();
+        let ids: Vec<(String, Option<u64>)> = {
+            let mut w = lock(&self.watched);
+            w.retain(|_, v| v.until > now);
+            w.iter().map(|(k, v)| (k.clone(), v.last_hash)).collect()
+        };
+        if ids.is_empty() || lock(&self.subs).is_empty() {
+            return;
+        }
+        for (id, prev_hash) in ids {
+            let Ok(r) = self
+                .rpc
+                .call("terminal.read", json!({"terminal": id, "lines": 60}))
+            else {
+                continue;
+            };
+            let text = r.get("text").and_then(Value::as_str).unwrap_or("");
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in text.bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+            if prev_hash != Some(h) {
+                {
+                    let mut w = lock(&self.watched);
+                    if let Some(entry) = w.get_mut(&id) {
+                        entry.last_hash = Some(h);
+                    }
+                }
+                let ev = {
+                    let mut g = lock(&self.state);
+                    g.1.touch(&id)
+                };
+                if let Some(ev) = ev {
+                    let subs = lock(&self.subs).clone();
+                    for q in subs {
+                        q.push(ev.clone());
+                    }
+                }
+            }
+        }
     }
 
     #[must_use]
