@@ -1,7 +1,7 @@
 //! Dispatches Herdr JSON requests (`ping`, `session.snapshot`, `pane.*`,
 //! `agent.prompt`, `tab.*`, `workspace.*`) against a live `herdr-core` server.
 
-use super::conn::RpcError;
+use super::conn::{RpcClient, RpcError};
 use super::keys::translate_key;
 use super::live::{Live, PaneLoc};
 use super::model::{Space, Tab, Terminal};
@@ -174,11 +174,16 @@ fn send_keys(live: &Live, loc: &PaneLoc, keys: &Value) -> Result<(), Fail> {
     Ok(())
 }
 
-fn send_text_chars(live: &Live, loc: &PaneLoc, text: &str) -> Result<(), Fail> {
+fn send_text_bytes(live: &Live, loc: &PaneLoc, text: &str) -> Result<(), Fail> {
     if text.is_empty() {
         return Ok(());
     }
-    // Never map internal newlines to bare Enter (would submit multi-line input early).
+    // Prefer framed terminal.attach DATA so punctuation (`_`, `/`, `.`), paths,
+    // and multi-line text reach the PTY verbatim without `terminal.keys` limits.
+    if RpcClient::write_terminal_bytes(&live.path, &loc.pane_id, text.as_bytes()).is_ok() {
+        return Ok(());
+    }
+    // Fallback for servers without framed mode (e.g. simple unit mocks).
     let keys: Vec<String> = text
         .chars()
         .filter(|c| *c != '\r')
@@ -403,7 +408,7 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
         "pane.read" => pane_read(live, &pane_of(live, p)?, p),
         "pane.send_text" => {
             let loc = pane_of(live, p)?;
-            send_text_chars(live, &loc, str_param(p, "text")?)?;
+            send_text_bytes(live, &loc, str_param(p, "text")?)?;
             Ok(ok())
         }
         "pane.send_keys" => {
@@ -413,7 +418,12 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
         }
         "pane.send_input" => {
             let loc = pane_of(live, p)?;
-            if let Some(keys) = p.get("keys").filter(|k| !k.is_null()) {
+            let text = p
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty());
+            let keys_val = p.get("keys").filter(|k| !k.is_null());
+            if let Some(keys) = keys_val {
                 // Validate keys before sending text.
                 for k in keys.as_array().into_iter().flatten() {
                     if let Some(n) = k.as_str() {
@@ -423,14 +433,21 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
                     }
                 }
             }
-            if let Some(t) = p
-                .get("text")
-                .and_then(Value::as_str)
-                .filter(|t| !t.is_empty())
-            {
-                send_text_chars(live, &loc, t)?;
+            // Fast path: text + ["enter"] maps natively to `terminal.send` (bracketed paste + Enter).
+            let is_only_enter = keys_val
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.len() == 1 && a[0].as_str() == Some("enter"));
+            if let (Some(t), true) = (text, is_only_enter) {
+                live.rpc.call(
+                    "terminal.send",
+                    json!({"terminal": loc.pane_id, "text": t, "force": true}),
+                )?;
+                return Ok(ok());
             }
-            if let Some(keys) = p.get("keys").filter(|k| !k.is_null()) {
+            if let Some(t) = text {
+                send_text_bytes(live, &loc, t)?;
+            }
+            if let Some(keys) = keys_val {
                 send_keys(live, &loc, keys)?;
             }
             Ok(ok())

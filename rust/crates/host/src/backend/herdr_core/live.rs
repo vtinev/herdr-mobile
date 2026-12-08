@@ -7,7 +7,7 @@ use super::translate::{render, Feed, Status};
 use crate::backend::{BackendError, EventSource};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
@@ -64,6 +64,7 @@ impl SubQueue {
 }
 
 pub struct Live {
+    pub path: PathBuf,
     pub rpc: RpcClient,
     state: Mutex<(Model, Feed)>,
     subs: Mutex<Vec<Arc<SubQueue>>>,
@@ -104,6 +105,7 @@ impl Live {
         let _ = feed.apply(render(&model));
 
         let live = Arc::new(Self {
+            path: path.to_path_buf(),
             rpc,
             state: Mutex::new((model, feed)),
             subs: Mutex::new(Vec::new()),

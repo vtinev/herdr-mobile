@@ -113,9 +113,12 @@ fn basename(path: &str) -> String {
         .to_string()
 }
 
-fn space_label(name: &str, folder: &str) -> String {
+fn space_label(name: &str, first_cwd: Option<&str>, folder: &str) -> String {
     if !name.trim().is_empty() {
         return name.to_string();
+    }
+    if let Some(cwd) = first_cwd.filter(|c| !c.trim().is_empty()) {
+        return basename(cwd);
     }
     if !folder.trim().is_empty() {
         return basename(folder);
@@ -228,6 +231,7 @@ pub fn render(model: &Model) -> View {
             let mut space_statuses = Vec::new();
             let mut space_panes = 0usize;
             let mut active_tab_id: Option<String> = None;
+            let mut first_terminal_cwd: Option<String> = None;
             let mut tab_num = 0usize;
 
             for tab in &space.tabs {
@@ -244,6 +248,17 @@ pub fn render(model: &Model) -> View {
                     };
                     if !assigned.insert(addr.clone()) {
                         continue;
+                    }
+                    if first_terminal_cwd.is_none() {
+                        let cwd = term
+                            .foreground
+                            .as_ref()
+                            .map(|f| f.cwd.as_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&term.cwd);
+                        if !cwd.is_empty() {
+                            first_terminal_cwd = Some(cwd.to_string());
+                        }
                     }
                     let pv = build_pane_view(&space.id, &tab.id, term);
                     tab_statuses.push(pv.status);
@@ -279,7 +294,7 @@ pub fn render(model: &Model) -> View {
                 json!({
                     "workspace_id": space.id,
                     "number": si + 1,
-                    "label": space_label(&space.name, &space.folder),
+                    "label": space_label(&space.name, first_terminal_cwd.as_deref(), &space.folder),
                     "focused": false,
                     "pane_count": space_panes,
                     "tab_count": tab_num,
@@ -621,6 +636,20 @@ mod tests {
             .find(|w| w["workspace_id"] == "sp_unnamed")
             .expect("sp_unnamed");
         assert_eq!(unnamed["label"], "pricewatch");
+    }
+
+    #[test]
+    fn unnamed_space_follows_first_live_terminal_cwd_over_stale_space_folder() {
+        let mut m = fixture_model();
+        // Make sp1 unnamed with stale folder /home/user, while its first terminal t2n
+        // has foreground cwd /home/user/proj.
+        let sp1 = &mut m.app_doc.as_mut().expect("doc").spaces[0];
+        sp1.name.clear();
+        sp1.folder = "/home/user".to_string();
+        let snap = snapshot(&m);
+        let ws = snap["workspaces"].as_array().expect("workspaces");
+        let got = ws.iter().find(|w| w["workspace_id"] == "sp1").expect("sp1");
+        assert_eq!(got["label"], "proj");
     }
 
     #[test]

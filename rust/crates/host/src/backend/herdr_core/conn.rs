@@ -162,6 +162,124 @@ impl RpcClient {
             return parse_rpc_result(resp);
         }
     }
+    /// Writes raw bytes to a live terminal using a short-lived framed
+    /// `terminal.attach` channel (`DATA` then `CLOSE`).
+    ///
+    /// # Errors
+    /// Returns [`BackendError`] if framed handshake, attach, or write fails.
+    pub fn write_terminal_bytes(
+        path: &Path,
+        terminal: &str,
+        bytes: &[u8],
+    ) -> Result<(), BackendError> {
+        let mut stream = UnixStream::connect(path).map_err(|e| {
+            BackendError::Unavailable(format!(
+                "cannot reach herdr-core at {}: {e}",
+                path.display()
+            ))
+        })?;
+        stream
+            .set_read_timeout(Some(ANSWER_TIMEOUT))
+            .and_then(|()| stream.set_write_timeout(Some(ANSWER_TIMEOUT)))
+            .map_err(io_failed)?;
+
+        // 1. Switch connection into framed mode via plain JSON-RPC hello.
+        let hello =
+            json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"framed": true}});
+        let mut line =
+            serde_json::to_vec(&hello).map_err(|e| BackendError::Failed(e.to_string()))?;
+        line.push(b'\n');
+        stream.write_all(&line).map_err(io_failed)?;
+
+        let mut reader = BufReader::new(stream.try_clone().map_err(io_failed)?);
+        let raw = read_line(&mut reader)?.ok_or_else(|| {
+            BackendError::Failed("herdr-core closed before framed hello reply".to_string())
+        })?;
+        let resp: Value = serde_json::from_slice(&raw).map_err(|e| {
+            BackendError::Failed(format!("herdr-core sent non-JSON framed hello: {e}"))
+        })?;
+        let hello_res = parse_rpc_result(resp).map_err(BackendError::from)?;
+        if hello_res.get("framed").and_then(Value::as_bool) != Some(true) {
+            return Err(BackendError::Failed(
+                "herdr-core did not enable framed mode".to_string(),
+            ));
+        }
+
+        // 2. Send terminal.attach on channel 0 (DATA = kind 0).
+        let attach = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "terminal.attach",
+            "params": {"terminal": terminal, "observe": false, "history": false},
+        });
+        let attach_bytes =
+            serde_json::to_vec(&attach).map_err(|e| BackendError::Failed(e.to_string()))?;
+        write_frame(&mut stream, 0, 0, &attach_bytes)?;
+
+        // 3. Read frames until channel-0 DATA response for id 2 arrives.
+        let ch = loop {
+            let (frame_ch, kind, payload) = read_frame(&mut reader)?;
+            if frame_ch == 0 && kind == 0 {
+                let v: Value = serde_json::from_slice(&payload).map_err(|e| {
+                    BackendError::Failed(format!("herdr-core sent non-JSON attach reply: {e}"))
+                })?;
+                if v.get("id").and_then(Value::as_u64) == Some(2) {
+                    let res = parse_rpc_result(v).map_err(BackendError::from)?;
+                    let ch = res
+                        .get("channel")
+                        .and_then(Value::as_u64)
+                        .and_then(|c| u32::try_from(c).ok())
+                        .ok_or_else(|| {
+                            BackendError::Failed("terminal.attach returned no channel".to_string())
+                        })?;
+                    break ch;
+                }
+            }
+        };
+
+        // 4. Send raw bytes as DATA (kind 0) on channel `ch`, then CLOSE (kind 2).
+        if !bytes.is_empty() {
+            write_frame(&mut stream, ch, 0, bytes)?;
+        }
+        write_frame(&mut stream, ch, 2, &[])?;
+        stream.flush().map_err(io_failed)?;
+        Ok(())
+    }
+}
+
+fn write_frame<W: Write>(
+    w: &mut W,
+    channel: u32,
+    kind: u8,
+    payload: &[u8],
+) -> Result<(), BackendError> {
+    let len = u32::try_from(payload.len())
+        .map_err(|_| BackendError::Failed("framed payload exceeds u32".to_string()))?;
+    let mut hdr = [0u8; 9];
+    hdr[0..4].copy_from_slice(&channel.to_le_bytes());
+    hdr[4] = kind;
+    hdr[5..9].copy_from_slice(&len.to_le_bytes());
+    w.write_all(&hdr).map_err(io_failed)?;
+    if !payload.is_empty() {
+        w.write_all(payload).map_err(io_failed)?;
+    }
+    Ok(())
+}
+
+fn read_frame<R: Read>(r: &mut R) -> Result<(u32, u8, Vec<u8>), BackendError> {
+    let mut hdr = [0u8; 9];
+    r.read_exact(&mut hdr).map_err(io_failed)?;
+    let channel = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+    let kind = hdr[4];
+    let len = u32::from_le_bytes([hdr[5], hdr[6], hdr[7], hdr[8]]) as usize;
+    if len as u64 > MAX_LINE {
+        return Err(BackendError::Failed("framed payload too large".to_string()));
+    }
+    let mut payload = vec![0u8; len];
+    if len > 0 {
+        r.read_exact(&mut payload).map_err(io_failed)?;
+    }
+    Ok((channel, kind, payload))
 }
 
 /// Live `events.subscribe` notification stream on a dedicated Unix socket.
@@ -289,6 +407,71 @@ mod tests {
         assert!(
             matches!(err, RpcError::Api { code: -32001, ref message, .. } if message == "conflict")
         );
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn write_terminal_bytes_sends_framed_attach_data_and_close() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sock = dir.path().join("default.sock");
+        let listener = UnixListener::bind(&sock).expect("bind");
+        let want_path = "/home/kali_linux/.herdr-mobile/inbox/12aaf/Screenshot_1.jpg";
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            // 1. Plain hello with framed: true
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("hello");
+            let req: Value = serde_json::from_str(&line).expect("json");
+            assert_eq!(req["method"], "hello");
+            assert_eq!(req["params"]["framed"], true);
+            let resp = json!({"jsonrpc":"2.0","id":req["id"],"result":{"framed":true}});
+            writeln!(stream, "{resp}").expect("write hello");
+
+            // 2. Framed channel-0 DATA: terminal.attach
+            let mut hdr = [0u8; 9];
+            reader.read_exact(&mut hdr).expect("attach hdr");
+            let ch = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+            let kind = hdr[4];
+            let len = u32::from_le_bytes([hdr[5], hdr[6], hdr[7], hdr[8]]) as usize;
+            assert_eq!((ch, kind), (0, 0));
+            let mut payload = vec![0u8; len];
+            reader.read_exact(&mut payload).expect("attach payload");
+            let attach_req: Value = serde_json::from_slice(&payload).expect("attach json");
+            assert_eq!(attach_req["method"], "terminal.attach");
+            assert_eq!(attach_req["params"]["terminal"], "t31");
+
+            // Reply with channel 7 on channel-0 DATA
+            let reply = serde_json::to_vec(
+                &json!({"jsonrpc":"2.0","id":attach_req["id"],"result":{"channel":7}}),
+            )
+            .expect("ser");
+            let mut out = Vec::with_capacity(9 + reply.len());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.push(0u8);
+            out.extend_from_slice(&(reply.len() as u32).to_le_bytes());
+            out.extend_from_slice(&reply);
+            stream.write_all(&out).expect("write attach reply");
+
+            // 3. Framed channel-7 DATA with exact path bytes
+            reader.read_exact(&mut hdr).expect("data hdr");
+            let ch = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+            let kind = hdr[4];
+            let len = u32::from_le_bytes([hdr[5], hdr[6], hdr[7], hdr[8]]) as usize;
+            assert_eq!((ch, kind), (7, 0));
+            let mut data = vec![0u8; len];
+            reader.read_exact(&mut data).expect("data payload");
+            assert_eq!(String::from_utf8(data).expect("utf8"), want_path);
+
+            // 4. Framed channel-7 CLOSE
+            reader.read_exact(&mut hdr).expect("close hdr");
+            let ch = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+            let kind = hdr[4];
+            assert_eq!((ch, kind), (7, 2));
+        });
+
+        RpcClient::write_terminal_bytes(&sock, "t31", want_path.as_bytes()).expect("write");
         server.join().expect("server");
     }
 }
