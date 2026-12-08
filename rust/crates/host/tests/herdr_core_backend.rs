@@ -196,10 +196,12 @@ fn pane_read_returns_text_from_terminal_read() {
         .call(&json!({"id":"3","method":"pane.read","params":{"pane_id":"t31","lines":50}}))
         .expect("read");
     assert_eq!(ans["result"]["type"], "pane_read");
-    assert!(ans["result"]["read"]["text"]
-        .as_str()
-        .expect("test")
-        .contains("line 1"));
+    let read_text = ans["result"]["read"]["text"].as_str().expect("test");
+    assert!(read_text.contains("line 1\nline 2"));
+    assert!(
+        !read_text.contains('\r'),
+        "CRLF wipes observed_session._parsePrompt rows"
+    );
     assert_eq!(ans["result"]["read"]["workspace_id"], "sp1");
 }
 

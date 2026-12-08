@@ -132,7 +132,10 @@ fn pane_read(live: &Live, loc: &PaneLoc, p: &Value) -> R {
         json!({"terminal": loc.pane_id, "lines": lines}),
     )?;
     let raw = r.get("text").and_then(Value::as_str).unwrap_or("");
-    let text = raw.replace('\n', "\r\n");
+    // Keep clean LF line endings: observed_session._parsePrompt slices after the
+    // last `\r` on each line (for terminal carriage-return overwrites), so CRLF
+    // would wipe every row to empty and break choice/permission detection.
+    let text = raw.replace('\r', "");
     let truncated = !r.get("complete").and_then(Value::as_bool).unwrap_or(true);
     Ok(json!({
         "type": "pane_read",
