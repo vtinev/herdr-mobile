@@ -9,14 +9,7 @@ pub const UNASSIGNED_WORKSPACE_ID: &str = "hc-unassigned";
 pub const UNASSIGNED_TAB_ID: &str = "hc-unassigned:tab";
 
 const AGENT_PROCESSES: [&str; 8] = [
-    "claude",
-    "codex",
-    "omp",
-    "pi",
-    "opencode",
-    "gemini",
-    "crush",
-    "agy",
+    "claude", "codex", "omp", "pi", "opencode", "gemini", "crush", "agy",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,9 +89,7 @@ pub fn pane_agent(term: &Terminal) -> (Status, Option<String>) {
         .status
         .as_ref()
         .filter(|s| !s.app.is_empty())
-        .and_then(|s| {
-            normalize_agent(&s.app).or_else(|| Some(s.app.to_ascii_lowercase()))
-        })
+        .and_then(|s| normalize_agent(&s.app).or_else(|| Some(s.app.to_ascii_lowercase())))
         .or_else(|| {
             term.foreground
                 .as_ref()
@@ -641,13 +632,16 @@ mod tests {
         // Change t2n status from done -> blocked and set herdr.name label.
         let t2n = m.terminals.get_mut("t2n").expect("t2n");
         t2n.status.as_mut().unwrap().state = "blocked".to_string();
-        t2n.labels.insert("herdr.name".to_string(), "auth-fixer".to_string());
+        t2n.labels
+            .insert("herdr.name".to_string(), "auth-fixer".to_string());
 
         let events = feed.apply(render(&m));
         assert!(
-            events.iter().any(|e| e["event"] == "pane_agent_status_changed"
-                && e["data"]["pane_id"] == "t2n"
-                && e["data"]["agent_status"] == "blocked"),
+            events
+                .iter()
+                .any(|e| e["event"] == "pane_agent_status_changed"
+                    && e["data"]["pane_id"] == "t2n"
+                    && e["data"]["agent_status"] == "blocked"),
             "{events:?}"
         );
         let pj = feed.pane_json("t2n").expect("t2n json");

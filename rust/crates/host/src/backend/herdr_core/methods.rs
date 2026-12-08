@@ -117,10 +117,7 @@ fn gen_id(prefix: &str) -> String {
 }
 
 fn pane_read(live: &Live, loc: &PaneLoc, p: &Value) -> R {
-    let source = p
-        .get("source")
-        .and_then(Value::as_str)
-        .unwrap_or("recent");
+    let source = p.get("source").and_then(Value::as_str).unwrap_or("recent");
     let lines = if source == "visible" {
         0
     } else {
@@ -130,9 +127,10 @@ fn pane_read(live: &Live, loc: &PaneLoc, p: &Value) -> R {
             .unwrap_or(DEFAULT_LINES)
             .min(MAX_LINES)
     };
-    let r = live
-        .rpc
-        .call("terminal.read", json!({"terminal": loc.pane_id, "lines": lines}))?;
+    let r = live.rpc.call(
+        "terminal.read",
+        json!({"terminal": loc.pane_id, "lines": lines}),
+    )?;
     let raw = r.get("text").and_then(Value::as_str).unwrap_or("");
     let text = raw.replace('\n', "\r\n");
     let truncated = !r.get("complete").and_then(Value::as_bool).unwrap_or(true);
@@ -229,9 +227,7 @@ fn agent_prompt(live: &Live, p: &Value) -> R {
         json!({"terminal": loc.pane_id, "text": text, "force": false}),
     ) {
         Ok(_) => Ok(ok()),
-        Err(RpcError::Api { message, .. })
-            if message.to_ascii_lowercase().contains("blocked") =>
-        {
+        Err(RpcError::Api { message, .. }) if message.to_ascii_lowercase().contains("blocked") => {
             Err(api("agent_blocked", message))
         }
         Err(e) => Err(e.into()),
@@ -272,7 +268,12 @@ fn process_info(live: &Live, loc: &PaneLoc) -> R {
     }))
 }
 
-fn spawn_shell(live: &Live, space_id: &str, tab_id: &str, cwd: Option<&str>) -> Result<String, Fail> {
+fn spawn_shell(
+    live: &Live,
+    space_id: &str,
+    tab_id: &str,
+    cwd: Option<&str>,
+) -> Result<String, Fail> {
     let mut params = json!({
         "labels": {
             "herdr.space": space_id,
@@ -286,7 +287,11 @@ fn spawn_shell(live: &Live, space_id: &str, tab_id: &str, cwd: Option<&str>) -> 
     r.get("address")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| Fail::Backend(BackendError::Failed("terminal.run returned no address".into())))
+        .ok_or_else(|| {
+            Fail::Backend(BackendError::Failed(
+                "terminal.run returned no address".into(),
+            ))
+        })
 }
 
 fn single_pane_root(tab_id: &str, addr: &str) -> Value {
@@ -304,8 +309,17 @@ fn single_pane_root(tab_id: &str, addr: &str) -> Value {
 fn new_tab(live: &Live, p: &Value) -> R {
     let space_id = workspace_of(live, p)?;
     let tab_id = gen_id("tb");
-    let label = p.get("label").and_then(Value::as_str).unwrap_or("").to_string();
-    let addr = spawn_shell(live, &space_id, &tab_id, p.get("cwd").and_then(Value::as_str))?;
+    let label = p
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let addr = spawn_shell(
+        live,
+        &space_id,
+        &tab_id,
+        p.get("cwd").and_then(Value::as_str),
+    )?;
     let root = single_pane_root(&tab_id, &addr);
     live.update_app_doc(|doc| {
         if let Some(sp) = doc.spaces.iter_mut().find(|s| s.id == space_id) {
@@ -329,8 +343,16 @@ fn new_tab(live: &Live, p: &Value) -> R {
 fn new_workspace(live: &Live, p: &Value) -> R {
     let space_id = gen_id("sp");
     let tab_id = gen_id("tb");
-    let label = p.get("label").and_then(Value::as_str).unwrap_or("").to_string();
-    let cwd = p.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
+    let label = p
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let cwd = p
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let addr = spawn_shell(live, &space_id, &tab_id, Some(&cwd))?;
     let root = single_pane_root(&tab_id, &addr);
     live.update_app_doc(|doc| {
@@ -401,7 +423,11 @@ fn run(live: &Arc<Live>, method: &str, p: &Value) -> R {
                     }
                 }
             }
-            if let Some(t) = p.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if let Some(t) = p
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
                 send_text_chars(live, &loc, t)?;
             }
             if let Some(keys) = p.get("keys").filter(|k| !k.is_null()) {

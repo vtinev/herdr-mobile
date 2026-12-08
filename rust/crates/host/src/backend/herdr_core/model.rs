@@ -176,7 +176,10 @@ impl Model {
             .and_then(Value::as_str)
             .unwrap_or("");
 
-        if kind == "doc" || ev.get("doc").is_some() || ev.get("name").and_then(Value::as_str) == Some("herdr-app") {
+        if kind == "doc"
+            || ev.get("doc").is_some()
+            || ev.get("name").and_then(Value::as_str) == Some("herdr-app")
+        {
             let name = ev
                 .get("name")
                 .or_else(|| ev.pointer("/doc/name"))

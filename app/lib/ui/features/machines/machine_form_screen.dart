@@ -266,10 +266,7 @@ class _FormState extends State<_Form> with RestorationMixin {
   bool _validate() {
     final hiddenProblem =
         !_advanced &&
-        (_backend == Multiplexer.herdr
-                ? _sessionError(_session.text)
-                : _rexSocketError(_socket.text)) !=
-            null;
+        (_backend == Multiplexer.herdr ? _sessionError(_session.text) : _rexSocketError(_socket.text)) != null;
     if (hiddenProblem) {
       setState(() => _advancedR.value = true);
       _validateOnceMounted();

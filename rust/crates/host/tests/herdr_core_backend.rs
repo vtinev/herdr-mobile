@@ -61,22 +61,38 @@ impl FakeCore {
                         calls.lock().unwrap().push((method.clone(), params.clone()));
 
                         let resp = match method.as_str() {
-                            "hello" => json!({"jsonrpc":"2.0","id":id,"result":{"core":{"id":"c1","name":"wsl"},"version":"0.1.23"}}),
-                            "server.status" => json!({"jsonrpc":"2.0","id":id,"result":{"version":"0.1.23","live":3}}),
+                            "hello" => {
+                                json!({"jsonrpc":"2.0","id":id,"result":{"core":{"id":"c1","name":"wsl"},"version":"0.1.23"}})
+                            }
+                            "server.status" => {
+                                json!({"jsonrpc":"2.0","id":id,"result":{"version":"0.1.23","live":3}})
+                            }
                             "terminal.list" => json!({"jsonrpc":"2.0","id":id,"result":terms}),
                             "terminal.get" => {
                                 let addr = params["terminal"].as_str().unwrap_or("");
-                                let found = terms["terminals"].as_array().unwrap().iter().find(|t| t["address"] == addr).cloned();
+                                let found = terms["terminals"]
+                                    .as_array()
+                                    .unwrap()
+                                    .iter()
+                                    .find(|t| t["address"] == addr)
+                                    .cloned();
                                 match found {
                                     Some(t) => json!({"jsonrpc":"2.0","id":id,"result":t}),
-                                    None => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32004,"message":"not found"}}),
+                                    None => {
+                                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32004,"message":"not found"}})
+                                    }
                                 }
                             }
-                            "terminal.read" => json!({"jsonrpc":"2.0","id":id,"result":{"text":"line 1\nline 2","complete":true,"how":"screen","why":null}}),
-                            "terminal.send" | "terminal.keys" | "terminal.kill" | "terminal.label" => {
+                            "terminal.read" => {
+                                json!({"jsonrpc":"2.0","id":id,"result":{"text":"line 1\nline 2","complete":true,"how":"screen","why":null}})
+                            }
+                            "terminal.send" | "terminal.keys" | "terminal.kill"
+                            | "terminal.label" => {
                                 json!({"jsonrpc":"2.0","id":id,"result":{"ok":true}})
                             }
-                            "terminal.run" => json!({"jsonrpc":"2.0","id":id,"result":{"address":"t100"}}),
+                            "terminal.run" => {
+                                json!({"jsonrpc":"2.0","id":id,"result":{"address":"t100"}})
+                            }
                             "doc.get" => {
                                 let (val, ver) = doc.lock().unwrap().clone();
                                 json!({"jsonrpc":"2.0","id":id,"result":{"value":val,"version":ver}})
@@ -101,7 +117,9 @@ impl FakeCore {
                                 let _ = writeln!(writer, "{ev}");
                                 continue;
                             }
-                            _ => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"method not found"}}),
+                            _ => {
+                                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"method not found"}})
+                            }
                         };
                         if writeln!(writer, "{resp}").is_err() {
                             break;
@@ -139,7 +157,9 @@ impl FakeCore {
 fn ping_returns_pong_with_core_version() {
     let core = FakeCore::start(0);
     let b = core.backend();
-    let ans = b.call(&json!({"id":"1","method":"ping","params":{}})).expect("ping");
+    let ans = b
+        .call(&json!({"id":"1","method":"ping","params":{}}))
+        .expect("ping");
     assert_eq!(ans["id"], "1");
     assert_eq!(ans["result"]["type"], "pong");
     assert_eq!(ans["result"]["version"], "0.1.23");
@@ -153,7 +173,9 @@ fn session_snapshot_and_live_event_stream_reflect_terminal_and_doc_updates() {
         .call(&json!({"id":"2","method":"session.snapshot","params":{}}))
         .expect("snap");
     assert_eq!(ans["result"]["type"], "session_snapshot");
-    let ws = ans["result"]["snapshot"]["workspaces"].as_array().expect("ws");
+    let ws = ans["result"]["snapshot"]["workspaces"]
+        .as_array()
+        .expect("ws");
     assert!(ws.iter().any(|w| w["workspace_id"] == "sp1"));
 
     let mut sub = b.subscribe(&json!({"subscriptions":[]})).expect("sub");
@@ -171,7 +193,10 @@ fn pane_read_returns_text_from_terminal_read() {
         .call(&json!({"id":"3","method":"pane.read","params":{"pane_id":"t31","lines":50}}))
         .expect("read");
     assert_eq!(ans["result"]["type"], "pane_read");
-    assert!(ans["result"]["read"]["text"].as_str().unwrap().contains("line 1"));
+    assert!(ans["result"]["read"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("line 1"));
     assert_eq!(ans["result"]["read"]["workspace_id"], "sp1");
 }
 
@@ -184,7 +209,10 @@ fn pane_send_text_send_keys_and_send_input_forward_to_core() {
         .expect("keys");
     assert_eq!(ans["result"]["type"], "ok");
     let calls = core.calls.lock().unwrap();
-    let key_call = calls.iter().find(|(m, _)| m == "terminal.keys").expect("terminal.keys");
+    let key_call = calls
+        .iter()
+        .find(|(m, _)| m == "terminal.keys")
+        .expect("terminal.keys");
     assert_eq!(key_call.1["keys"], json!(["esc", "enter"]));
 }
 
@@ -200,11 +228,15 @@ fn agent_prompt_refuses_blocked_agent_and_sends_when_idle() {
 
     // t2n is done (not blocked) -> sends via terminal.send
     let ok = b
-        .call(&json!({"id":"6","method":"agent.prompt","params":{"target":"t2n","text":"continue"}}))
+        .call(
+            &json!({"id":"6","method":"agent.prompt","params":{"target":"t2n","text":"continue"}}),
+        )
         .expect("ok");
     assert_eq!(ok["result"]["type"], "ok");
     let calls = core.calls.lock().unwrap();
-    assert!(calls.iter().any(|(m, p)| m == "terminal.send" && p["terminal"] == "t2n" && p["text"] == "continue"));
+    assert!(calls
+        .iter()
+        .any(|(m, p)| m == "terminal.send" && p["terminal"] == "t2n" && p["text"] == "continue"));
 }
 
 #[test]
@@ -216,7 +248,10 @@ fn pane_process_info_maps_foreground_and_shell_pid() {
         .expect("proc");
     assert_eq!(ans["result"]["type"], "pane_process_info");
     assert_eq!(ans["result"]["process_info"]["shell_pid"], 2000);
-    assert_eq!(ans["result"]["process_info"]["foreground_processes"][0]["name"], "agy");
+    assert_eq!(
+        ans["result"]["process_info"]["foreground_processes"][0]["name"],
+        "agy"
+    );
 }
 
 #[test]
@@ -255,7 +290,9 @@ fn update_app_doc_preserves_unknown_desktop_fields_and_refuses_unassigned_mutati
 
     // Multi-line pane.send_text must not emit bare "enter" for internal newlines.
     let _ = b
-        .call(&json!({"id":"12","method":"pane.send_text","params":{"pane_id":"t2n","text":"a\nb"}}))
+        .call(
+            &json!({"id":"12","method":"pane.send_text","params":{"pane_id":"t2n","text":"a\nb"}}),
+        )
         .expect("send_text");
     let calls = core.calls.lock().unwrap();
     let keys_call = calls
@@ -264,7 +301,10 @@ fn update_app_doc_preserves_unknown_desktop_fields_and_refuses_unassigned_mutati
         .find(|(m, _)| m == "terminal.keys")
         .expect("terminal.keys");
     assert!(
-        !keys_call.1["keys"].as_array().unwrap().contains(&json!("enter")),
+        !keys_call.1["keys"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("enter")),
         "{:?}",
         keys_call.1
     );
@@ -279,7 +319,9 @@ fn agent_prompt_checks_live_terminal_get_for_blocked_status() {
         .expect("prompt");
     let calls = core.calls.lock().unwrap();
     assert!(
-        calls.iter().any(|(m, p)| m == "terminal.get" && p["terminal"] == "t2n"),
+        calls
+            .iter()
+            .any(|(m, p)| m == "terminal.get" && p["terminal"] == "t2n"),
         "agent.prompt must check live terminal.get"
     );
 }

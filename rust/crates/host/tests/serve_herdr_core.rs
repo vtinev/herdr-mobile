@@ -78,8 +78,12 @@ fn start_fake_core() -> (tempfile::TempDir, PathBuf) {
                     let req: Value = serde_json::from_str(&line).expect("req");
                     let id = req["id"].clone();
                     let resp = match req["method"].as_str().unwrap_or("") {
-                        "hello" => json!({"jsonrpc":"2.0","id":id,"result":{"core":{"id":"c1"},"version":"0.1.23"}}),
-                        "server.status" => json!({"jsonrpc":"2.0","id":id,"result":{"version":"0.1.23","live":3}}),
+                        "hello" => {
+                            json!({"jsonrpc":"2.0","id":id,"result":{"core":{"id":"c1"},"version":"0.1.23"}})
+                        }
+                        "server.status" => {
+                            json!({"jsonrpc":"2.0","id":id,"result":{"version":"0.1.23","live":3}})
+                        }
                         "terminal.list" => json!({"jsonrpc":"2.0","id":id,"result":terms}),
                         "doc.get" => json!({"jsonrpc":"2.0","id":id,"result":doc}),
                         "events.subscribe" => {
@@ -87,7 +91,9 @@ fn start_fake_core() -> (tempfile::TempDir, PathBuf) {
                             let _ = writeln!(writer, "{ack}");
                             continue;
                         }
-                        _ => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"not found"}}),
+                        _ => {
+                            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"not found"}})
+                        }
                     };
                     if writeln!(writer, "{resp}").is_err() {
                         break;
@@ -143,7 +149,12 @@ fn herdr_core_mux_and_herdrctl_work_through_the_real_binary() {
     );
 
     // herdrctl status reports running=true for the herdr-core socket.
-    let ctl = c.open("herdrctl", "status", &json!({"backend": "herdr-core"}), false);
+    let ctl = c.open(
+        "herdrctl",
+        "status",
+        &json!({"backend": "herdr-core"}),
+        false,
+    );
     let ctl_ans = c.msg(ctl);
     assert_eq!(ctl_ans["running"], true);
     assert_eq!(ctl_ans["socket"], sock.display().to_string());

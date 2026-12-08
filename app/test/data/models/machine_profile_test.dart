@@ -22,12 +22,7 @@ void main() {
     });
 
     test('default herdr backend omits backend key in JSON', () {
-      const profile = MachineProfile(
-        id: 'm2',
-        label: 'Box',
-        host: '10.0.0.1',
-        username: 'dev',
-      );
+      const profile = MachineProfile(id: 'm2', label: 'Box', host: '10.0.0.1', username: 'dev');
       final json = profile.toJson();
       expect(json.containsKey('backend'), isFalse);
       expect(MachineProfile.fromJson(json).backend, Multiplexer.herdr);

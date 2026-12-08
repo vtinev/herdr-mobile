@@ -98,7 +98,10 @@ impl RpcClient {
     /// Returns [`BackendError`] if the socket cannot be reached or `hello` fails.
     pub fn connect(path: &Path) -> Result<Self, BackendError> {
         let stream = UnixStream::connect(path).map_err(|e| {
-            BackendError::Unavailable(format!("cannot reach herdr-core at {}: {e}", path.display()))
+            BackendError::Unavailable(format!(
+                "cannot reach herdr-core at {}: {e}",
+                path.display()
+            ))
         })?;
         stream
             .set_read_timeout(Some(ANSWER_TIMEOUT))
@@ -108,7 +111,9 @@ impl RpcClient {
             io: Mutex::new(BufReader::new(stream)),
             next_id: AtomicU64::new(1),
         };
-        client.call("hello", json!({})).map_err(BackendError::from)?;
+        client
+            .call("hello", json!({}))
+            .map_err(BackendError::from)?;
         Ok(client)
     }
 
@@ -124,8 +129,8 @@ impl RpcClient {
             "method": method,
             "params": params,
         });
-        let mut line =
-            serde_json::to_vec(&req).map_err(|e| RpcError::Backend(BackendError::Failed(e.to_string())))?;
+        let mut line = serde_json::to_vec(&req)
+            .map_err(|e| RpcError::Backend(BackendError::Failed(e.to_string())))?;
         line.push(b'\n');
 
         let mut reader = self.io.lock().unwrap_or_else(PoisonError::into_inner);
@@ -172,7 +177,10 @@ impl EventStream {
     /// Returns [`BackendError`] if subscribing fails.
     pub fn subscribe(path: &Path, docs: &[&str]) -> Result<Self, BackendError> {
         let stream = UnixStream::connect(path).map_err(|e| {
-            BackendError::Unavailable(format!("cannot reach herdr-core at {}: {e}", path.display()))
+            BackendError::Unavailable(format!(
+                "cannot reach herdr-core at {}: {e}",
+                path.display()
+            ))
         })?;
         stream
             .set_read_timeout(Some(ANSWER_TIMEOUT))
@@ -184,8 +192,7 @@ impl EventStream {
             "method": "events.subscribe",
             "params": {"docs": docs},
         });
-        let mut line =
-            serde_json::to_vec(&req).map_err(|e| BackendError::Failed(e.to_string()))?;
+        let mut line = serde_json::to_vec(&req).map_err(|e| BackendError::Failed(e.to_string()))?;
         line.push(b'\n');
         (&stream).write_all(&line).map_err(io_failed)?;
         let mut reader = BufReader::new(stream);
@@ -259,8 +266,7 @@ mod tests {
             reader.read_line(&mut line).expect("read hello");
             let req: Value = serde_json::from_str(&line).expect("json");
             assert_eq!(req["method"], "hello");
-            let resp =
-                json!({"jsonrpc": "2.0", "id": req["id"], "result": {"core": {"id": "c1"}}});
+            let resp = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"core": {"id": "c1"}}});
             writeln!(stream, "{resp}").expect("write hello");
             // 2. server.status
             line.clear();
