@@ -22,6 +22,7 @@
 //! the multiplexer is down can still ask for it back.
 
 use crate::backend::herdr;
+use crate::backend::herdr_core::HerdrCoreBackend;
 use crate::backend::rex::RexBackend;
 use crate::service::{Class, MethodKind, MethodSpec, Service};
 use crate::session::StreamCtx;
@@ -42,12 +43,14 @@ const POLL_EVERY: Duration = Duration::from_millis(250);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
     Herdr,
+    HerdrCore,
     Rex,
 }
 
 impl Backend {
     fn parse(v: &Value) -> Self {
         match v.get("backend").and_then(Value::as_str) {
+            Some("herdr-core") => Backend::HerdrCore,
             Some("rex") => Backend::Rex,
             _ => Backend::Herdr,
         }
@@ -115,6 +118,7 @@ impl Service for HerdrCtlService {
 fn socket_of(ctx: &StreamCtx, backend: Backend) -> Result<std::path::PathBuf, WireError> {
     let resolved = match backend {
         Backend::Herdr => herdr::HerdrBackend::new().resolve(ctx.hello()),
+        Backend::HerdrCore => HerdrCoreBackend::new().resolve(ctx.hello()),
         Backend::Rex => RexBackend::new().resolve(ctx.hello()),
     };
     resolved.map_err(|reason| WireError::new(ErrorCode::BadRequest, reason))
@@ -135,6 +139,7 @@ fn start(ctx: &StreamCtx, backend: Backend) -> Result<Value, WireError> {
     }
     match backend {
         Backend::Herdr => start_herdr(ctx, &path),
+        Backend::HerdrCore => start_herdr_core(ctx, &path),
         Backend::Rex => start_rex(ctx, &path),
     }
 }
@@ -178,6 +183,27 @@ fn start_herdr(ctx: &StreamCtx, path: &std::path::Path) -> Result<Value, WireErr
     command.arg("server");
     spawn_detached(command, "herdr")?;
     wait_for_socket(ctx, path, "herdr")
+}
+
+fn start_herdr_core(ctx: &StreamCtx, path: &std::path::Path) -> Result<Value, WireError> {
+    if ctx
+        .hello()
+        .herdr
+        .socket
+        .as_deref()
+        .is_some_and(|s| !s.is_empty())
+    {
+        return Err(WireError::new(
+            ErrorCode::BadRequest,
+            "this machine pins a herdr-core socket; `hc server start` binds the default socket instead. Start herdr-core by hand, or clear the socket path in the machine's settings.".to_string(),
+        ));
+    }
+    let home = ctx.home();
+    let binary = locate_hc(home)?;
+    let mut command = Command::new(&binary);
+    command.args(["server", "start"]);
+    spawn_detached(command, "herdr-core")?;
+    wait_for_socket(ctx, path, "herdr-core")
 }
 
 /// Runs `rex server run` and waits for `path`.
@@ -275,6 +301,10 @@ fn wait_for_socket(
 /// the usual places (the same search the keeper's pane uses).
 fn locate_herdr(home: &std::path::Path) -> Result<std::path::PathBuf, WireError> {
     locate("herdr", "HERDR_MOBILE_HERDR", home, "herdr")
+}
+
+fn locate_hc(home: &std::path::Path) -> Result<std::path::PathBuf, WireError> {
+    locate("hc", "HERDR_MOBILE_HC", home, "herdr-core")
 }
 
 /// The rex binary to run: the first `rex` in the usual places (the same search

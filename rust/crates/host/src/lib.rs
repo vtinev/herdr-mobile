@@ -23,6 +23,9 @@ pub const VERSION: &str = env!("HERDR_HOST_VERSION");
 pub fn registry() -> Registry {
     Registry::new(vec![
         Arc::new(mux::MuxService::new(backend::herdr::HerdrBackend::new())),
+        Arc::new(mux::MuxService::new(
+            backend::herdr_core::HerdrCoreBackend::new(),
+        )),
         Arc::new(mux::MuxService::new(backend::rex::RexBackend::new())),
         Arc::new(svc::ports::PortsService::new()),
         Arc::new(svc::made::MadeService::new()),
