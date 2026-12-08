@@ -631,7 +631,7 @@ mod tests {
 
         // Change t2n status from done -> blocked and set herdr.name label.
         let t2n = m.terminals.get_mut("t2n").expect("t2n");
-        t2n.status.as_mut().unwrap().state = "blocked".to_string();
+        t2n.status.as_mut().expect("t2n status").state = "blocked".to_string();
         t2n.labels
             .insert("herdr.name".to_string(), "auth-fixer".to_string());
 

@@ -58,7 +58,10 @@ impl FakeCore {
                         let id = req["id"].clone();
                         let method = req["method"].as_str().unwrap_or("").to_string();
                         let params = req["params"].clone();
-                        calls.lock().unwrap().push((method.clone(), params.clone()));
+                        calls
+                            .lock()
+                            .expect("test")
+                            .push((method.clone(), params.clone()));
 
                         let resp = match method.as_str() {
                             "hello" => {
@@ -72,7 +75,7 @@ impl FakeCore {
                                 let addr = params["terminal"].as_str().unwrap_or("");
                                 let found = terms["terminals"]
                                     .as_array()
-                                    .unwrap()
+                                    .expect("test")
                                     .iter()
                                     .find(|t| t["address"] == addr)
                                     .cloned();
@@ -94,11 +97,11 @@ impl FakeCore {
                                 json!({"jsonrpc":"2.0","id":id,"result":{"address":"t100"}})
                             }
                             "doc.get" => {
-                                let (val, ver) = doc.lock().unwrap().clone();
+                                let (val, ver) = doc.lock().expect("test").clone();
                                 json!({"jsonrpc":"2.0","id":id,"result":{"value":val,"version":ver}})
                             }
                             "doc.set" => {
-                                let mut d = doc.lock().unwrap();
+                                let mut d = doc.lock().expect("test");
                                 if conflicts.load(Ordering::SeqCst) > 0 {
                                     conflicts.fetch_sub(1, Ordering::SeqCst);
                                     d.1 += 1;
@@ -195,7 +198,7 @@ fn pane_read_returns_text_from_terminal_read() {
     assert_eq!(ans["result"]["type"], "pane_read");
     assert!(ans["result"]["read"]["text"]
         .as_str()
-        .unwrap()
+        .expect("test")
         .contains("line 1"));
     assert_eq!(ans["result"]["read"]["workspace_id"], "sp1");
 }
@@ -208,7 +211,7 @@ fn pane_send_text_send_keys_and_send_input_forward_to_core() {
         .call(&json!({"id":"4","method":"pane.send_keys","params":{"pane_id":"t2n","keys":["escape","enter"]}}))
         .expect("keys");
     assert_eq!(ans["result"]["type"], "ok");
-    let calls = core.calls.lock().unwrap();
+    let calls = core.calls.lock().expect("test");
     let key_call = calls
         .iter()
         .find(|(m, _)| m == "terminal.keys")
@@ -233,7 +236,7 @@ fn agent_prompt_refuses_blocked_agent_and_sends_when_idle() {
         )
         .expect("ok");
     assert_eq!(ok["result"]["type"], "ok");
-    let calls = core.calls.lock().unwrap();
+    let calls = core.calls.lock().expect("test");
     assert!(calls
         .iter()
         .any(|(m, p)| m == "terminal.send" && p["terminal"] == "t2n" && p["text"] == "continue"));
@@ -263,7 +266,7 @@ fn workspace_and_tab_mutations_retry_once_on_doc_version_conflict() {
         .expect("rename");
     assert_eq!(ans["result"]["type"], "ok");
     assert_eq!(core.doc_conflicts_left.load(Ordering::SeqCst), 0);
-    let calls = core.calls.lock().unwrap();
+    let calls = core.calls.lock().expect("test");
     let set_count = calls.iter().filter(|(m, _)| m == "doc.set").count();
     assert_eq!(set_count, 2);
 }
@@ -294,7 +297,7 @@ fn update_app_doc_preserves_unknown_desktop_fields_and_refuses_unassigned_mutati
             &json!({"id":"12","method":"pane.send_text","params":{"pane_id":"t2n","text":"a\nb"}}),
         )
         .expect("send_text");
-    let calls = core.calls.lock().unwrap();
+    let calls = core.calls.lock().expect("test");
     let keys_call = calls
         .iter()
         .rev()
@@ -303,7 +306,7 @@ fn update_app_doc_preserves_unknown_desktop_fields_and_refuses_unassigned_mutati
     assert!(
         !keys_call.1["keys"]
             .as_array()
-            .unwrap()
+            .expect("test")
             .contains(&json!("enter")),
         "{:?}",
         keys_call.1
@@ -317,7 +320,7 @@ fn agent_prompt_checks_live_terminal_get_for_blocked_status() {
     let _ = b
         .call(&json!({"id":"13","method":"agent.prompt","params":{"target":"t2n","text":"go"}}))
         .expect("prompt");
-    let calls = core.calls.lock().unwrap();
+    let calls = core.calls.lock().expect("test");
     assert!(
         calls
             .iter()
